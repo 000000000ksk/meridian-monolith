@@ -30,7 +30,7 @@ class AudioVisualizerBridge(
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
                         if (fft == null || fft.size < 8) return
                         val now = System.currentTimeMillis()
-                        if (now - lastEmitMs < 28L) return
+                        if (now - lastEmitMs < 46L) return
                         lastEmitMs = now
                         processFft(fft, samplingRate / 1000.0)
                     }

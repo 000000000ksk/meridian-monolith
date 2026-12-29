@@ -11,8 +11,8 @@ android {
         applicationId = "com.meridian.monolith"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "3.0.0"
+        versionCode = 3
+        versionName = "3.2.0"
     }
 
     buildTypes {

@@ -253,7 +253,7 @@ class MainActivity : AppCompatActivity() {
     private fun encodeAndSendBitmap(bitmap: Bitmap, label: String) {
         ioExecutor.execute {
             try {
-                val maxDim = 512
+                val maxDim = 1024
                 val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1))
                 val scaled = if (scale < 1f) {
                     Bitmap.createScaledBitmap(
@@ -264,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 } else bitmap
                 val baos = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 88, baos)
+                scaled.compress(Bitmap.CompressFormat.JPEG, 92, baos)
                 val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                 val dataUrl = "data:image/jpeg;base64,$b64"
                 val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setArtworkDataUrl(" +

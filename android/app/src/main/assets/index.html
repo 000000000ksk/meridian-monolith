@@ -49,6 +49,13 @@
     --caustic: rgba(235, 230, 220, 0.11);
   }
 
+  [data-preset="3"] {
+    --accent: #ff4f7b;
+    --accent-bright: #fff5f8;
+    --accent-soft: rgba(255, 79, 123, 0.34);
+    --caustic: rgba(68, 214, 255, 0.16);
+  }
+
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
@@ -210,6 +217,11 @@
       visibility 0s linear 0s;
   }
 
+  #control-sheet:not(.is-open) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
   #control-sheet:not(.is-open) * {
     pointer-events: none !important;
   }
@@ -267,27 +279,27 @@
 
   .preset-bar {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
   }
 
   .preset-chip {
     height: 30px;
-    padding: 0 6px;
+    padding: 0 4px;
     border: 0;
     border-radius: 10px;
     cursor: pointer;
     background: var(--glass-fill);
     color: var(--text-sub);
     font-family: var(--font-tech);
-    font-size: 9.5px;
+    font-size: 8.6px;
     font-weight: 400;
-    letter-spacing: 0.13em;
+    letter-spacing: 0.08em;
     white-space: nowrap;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 4px;
     box-shadow: inset 0.75px 0.75px 0 rgba(255, 255, 255, 0.24), inset -0.75px -0.75px 0 rgba(255, 255, 255, 0.06);
     transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
   }
@@ -654,6 +666,10 @@
         <span class="swatch" style="background:#ded8cc; color:#ded8cc;"></span>
         <span>PLATINUM</span>
       </button>
+      <button class="preset-chip" type="button" data-preset-btn="3">
+        <span class="swatch" style="background:conic-gradient(from 45deg,#ff3b6b,#ffd23f,#28e0b9,#4b7bff,#ff3b6b); color:#ff4f7b;"></span>
+        <span>CHROMA</span>
+      </button>
     </div>
 
     <div class="dial-panel">
@@ -741,7 +757,7 @@
    * ========================================================================= */
   const MAX_POINTS = 180000;
   const TIERS = [60000, 120000, 180000];
-  const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO'];
+  const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID'];
   const ARC_LEN = 174.36;
 
   const state = {
@@ -783,7 +799,8 @@
     bgTol: 0.16,
     hasUniformBg: false,
     nativeFftOverride: null,
-    nativeConnected: false
+    nativeConnected: false,
+    lastNativeSource: ''
   };
 
   /* =========================================================================
@@ -1289,14 +1306,104 @@
     uploadPointsRange(0, first);
   }
 
+  // Reusable TypedArray pools eliminate GC stalls on track switching
+  const MAX_SAMPLE_PIXELS = 512 * 512;
+  const poolX = new Uint16Array(MAX_SAMPLE_PIXELS);
+  const poolY = new Uint16Array(MAX_SAMPLE_PIXELS);
+  const poolEdge = new Float32Array(MAX_SAMPLE_PIXELS);
+  const poolAng = new Float32Array(MAX_SAMPLE_PIXELS);
+  const poolW = new Float32Array(MAX_SAMPLE_PIXELS);
+  let imgJob = null;
+
+  function writeImageRange(startIdx, endIdx) {
+    if (!imgJob) return;
+    const { w, h, data, lumaMap, candLen, totalW, spanX, spanY, bodyCount } = imgJob;
+    const phi = 0.61803398875;
+
+    for (let i = startIdx; i < endIdx; i++) {
+      const i3 = i * 3, i4 = i * 4;
+      const seed = hash1(i + 2.71);
+
+      if (i >= bodyCount) {
+        const r1 = hash1(i * 1.73 + 5.1), r2 = hash1(i * 2.41 + 11.7), r3 = hash1(i * 3.89 + 19.3);
+        const ang = r1 * Math.PI * 2;
+        const rad = 0.40 + Math.sqrt(r2) * 0.50;
+        bufPosTo[i3] = Math.cos(ang) * rad * Math.max(spanX, 0.52);
+        bufPosTo[i3 + 1] = Math.sin(ang) * rad * Math.max(spanY, 0.52) + 0.08;
+        bufPosTo[i3 + 2] = (r3 - 0.5) * 0.60;
+        bufColTo[i4] = 0.68; bufColTo[i4 + 1] = 0.68; bufColTo[i4 + 2] = 0.68; bufColTo[i4 + 3] = 0.24 + seed * 0.16;
+        bufMeta[i4] = 0.10; bufMeta[i4 + 1] = 3.0; bufMeta[i4 + 2] = 0.48 + seed * 0.24; bufMeta[i4 + 3] = seed;
+        bufNormal[i3] = Math.cos(ang); bufNormal[i3 + 1] = Math.sin(ang); bufNormal[i3 + 2] = 0.35;
+        continue;
+      }
+
+      const u = ((i + hash1(i * 1.37)) / bodyCount) * totalW;
+      let lo = 0, hi = candLen - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (poolW[mid] < u) lo = mid + 1;
+        else hi = mid;
+      }
+
+      const px = poolX[lo], py = poolY[lo], edge = poolEdge[lo], ang = poolAng[lo];
+      const isSharp = edge > 0.24;
+      // Tight contour locking on sharp edges (0.05px normal jitter), clean low-haze frost on flat planes
+      const jA = (hash1(i * 3.11) - 0.5) * (isSharp ? 0.42 : 0.60);
+      const jB = (hash1(i * 5.77) - 0.5) * (isSharp ? 0.05 : 0.48);
+      const tx = -Math.sin(ang), ty = Math.cos(ang);
+      const gx = Math.cos(ang), gy = Math.sin(ang);
+
+      const nxCoord = ((px + tx * jA + gx * jB) / w - 0.5) * 2.0 * spanX;
+      const nyCoord = (0.5 - (py + ty * jA + gy * jB) / h) * 2.0 * spanY + 0.08;
+
+      const p4 = (py * w + px) * 4;
+      const r = data[p4] / 255, g = data[p4 + 1] / 255, b = data[p4 + 2] / 255;
+      const luma = lumaMap[py * w + px];
+
+      const distCenter = Math.hypot(nxCoord / (spanX || 1), (nyCoord - 0.08) / (spanY || 1));
+      const centerWeight = Math.max(0.24, 1.0 - distCenter * 0.52);
+      const cleavageStep = Math.sin(nxCoord * 4.5 + nyCoord * 6.2) * 0.055;
+      const z = (0.08 + Math.pow(luma, 0.76) * 0.20 + edge * 0.19) * centerWeight + cleavageStep - 0.12 + (seed - 0.5) * 0.016;
+
+      const lp = ((i * phi) % 1);
+      let layer, size;
+      if ((edge > 0.54 || luma > 0.86) && lp < 0.06) { layer = 2.0; size = 1.12 + seed * 0.58; }
+      else if (isSharp) { layer = 1.0; size = 0.48 + seed * 0.24; }
+      else { layer = 0.0; size = 0.34 + seed * 0.18; }
+
+      const nX = gx * 0.62 + (hash1(i * 7.13) - 0.5) * 0.72;
+      const nY = -gy * 0.62 + (hash1(i * 8.27) - 0.5) * 0.72;
+      const nZ = 0.70 + hash1(i * 9.41) * 0.42;
+      const nLen = Math.hypot(nX, nY, nZ) || 1;
+
+      bufPosTo[i3] = nxCoord; bufPosTo[i3 + 1] = nyCoord; bufPosTo[i3 + 2] = z;
+      bufColTo[i4] = r; bufColTo[i4 + 1] = g; bufColTo[i4 + 2] = b; bufColTo[i4 + 3] = luma;
+      bufMeta[i4] = edge; bufMeta[i4 + 1] = layer; bufMeta[i4 + 2] = size; bufMeta[i4 + 3] = seed;
+      bufNormal[i3] = nX / nLen; bufNormal[i3 + 1] = nY / nLen; bufNormal[i3 + 2] = nZ / nLen;
+    }
+  }
+
   function stepProgressiveBuild() {
-    if (state.buildMode !== 'procedural' || state.buildCursor >= state.buildTargetCount) return;
-    const start = state.buildCursor;
-    const end = Math.min(state.buildTargetCount, start + 12000);
-    writeProceduralRange(start, end, state.buildTargetCount);
-    activePointCount = end;
-    state.buildCursor = end;
-    uploadPointsRange(start, end);
+    if (state.buildCursor >= state.buildTargetCount) return;
+    if (state.buildMode === 'procedural') {
+      const start = state.buildCursor;
+      const end = Math.min(state.buildTargetCount, start + 18000);
+      writeProceduralRange(start, end, state.buildTargetCount);
+      activePointCount = end;
+      state.buildCursor = end;
+      uploadPointsRange(start, end);
+    } else if (state.buildMode === 'image' && imgJob) {
+      const start = state.buildCursor;
+      const end = Math.min(state.buildTargetCount, start + 22000);
+      writeImageRange(start, end);
+      activePointCount = Math.max(activePointCount, end);
+      state.buildCursor = end;
+      uploadPointsRange(start, end);
+      if (state.buildCursor >= state.buildTargetCount) {
+        state.buildMode = 'none';
+        imgJob = null;
+      }
+    }
   }
 
   function snapshotCurrentToFrom() {
@@ -1307,17 +1414,13 @@
   }
 
   function sampleImageToHybrid(imgSource, count) {
-    state.buildMode = 'none';
-    state.buildCursor = count;
-    state.buildTargetCount = count;
     snapshotCurrentToFrom();
-    activePointCount = count;
 
     const iw = imgSource.naturalWidth || imgSource.width || 512;
     const ih = imgSource.naturalHeight || imgSource.height || 512;
     state.texAspect = iw / ih;
 
-    // Upload crisp retina texture for Pass 1
+    // Upload crisp retina texture for Pass 1 (up to 1536px)
     const texMax = gl ? Math.min(1536, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024) : 1024;
     const tScale = Math.min(1, texMax / Math.max(iw, ih));
     const tw = Math.max(16, Math.round(iw * tScale));
@@ -1328,8 +1431,8 @@
     texCanvas.getContext('2d').drawImage(imgSource, 0, 0, tw, th);
     uploadReliefTexture(texCanvas);
 
-    // Sample 512px buffer for Pass 2 & robust outer-ring background isolation
-    const maxDim = 640;
+    // Fast 512px TypedArray scan for Pass 2 contour-focused crystal grains
+    const maxDim = 512;
     const scale = Math.min(1, maxDim / Math.max(iw, ih));
     const w = Math.max(16, Math.round(iw * scale));
     const h = Math.max(16, Math.round(ih * scale));
@@ -1340,7 +1443,6 @@
     ctx2d.drawImage(imgSource, 0, 0, w, h);
     const data = ctx2d.getImageData(0, 0, w, h).data;
 
-    // Sample entire outer border ring (top, left, right, avoiding bottom-right watermarks)
     let sumR = 0, sumG = 0, sumB = 0, countB = 0;
     const borderSamples = [];
     const step = Math.max(2, Math.floor(Math.min(w, h) / 28));
@@ -1387,7 +1489,7 @@
       lumaMap[i] = ((0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]) / 255) * a;
     }
 
-    const candX = [], candY = [], candEdge = [], candAng = [], candW = [];
+    let candLen = 0;
     let totalW = 0;
 
     for (let y = 1; y < h - 1; y++) {
@@ -1407,108 +1509,53 @@
 
         const gx = -tl + tr - 2 * ml + 2 * mr - bl + br;
         const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
-        const edge = Math.min(1.0, Math.hypot(gx, gy) * 1.15);
+        const edge = Math.min(1.0, Math.hypot(gx, gy) * 1.25);
 
         if (luma < 0.08 && edge < 0.12) continue;
 
-        // Strong outer bokeh / studio background rejection
         if (cutBg) {
           const distBg = Math.hypot(r - bgR, g - bgG, b - bgB);
           const sat = Math.max(r, g, b) - Math.min(r, g, b);
-          // Drop low-saturation regions matching outer ring color
           if (distBg < state.bgTol && edge < 0.14 && sat < 0.24) continue;
-          // Drop tiny isolated edge specks near extreme corners (watermarks/bokeh dust)
           if ((nx > 0.72 && ny > 0.84) && sat < 0.12) continue;
         }
 
-        const weight = 0.24 + (1.0 - Math.abs(luma - 0.5)) * 0.45 + edge * 2.6;
-        candX.push(x); candY.push(y); candEdge.push(edge); candAng.push(Math.atan2(gy, gx));
+        // Strongly concentrate grains on crisp structural ridges & reduce broad-plane haze
+        const weight = 0.08 + luma * 0.22 + Math.pow(edge, 1.35) * 4.8;
+        poolX[candLen] = x;
+        poolY[candLen] = y;
+        poolEdge[candLen] = edge;
+        poolAng[candLen] = Math.atan2(gy, gx);
         totalW += weight;
-        candW.push(totalW);
+        poolW[candLen] = totalW;
+        candLen++;
       }
     }
 
-    if (candX.length < 64) {
+    if (candLen < 64) {
       startProgressiveProceduralCrystal(count, 16000);
       return;
     }
 
     const spanX = state.texAspect >= 1 ? 0.82 : 0.82 * state.texAspect;
     const spanY = state.texAspect >= 1 ? 0.82 / state.texAspect : 0.82;
-    const ambientCount = Math.floor(count * 0.025);
+    const ambientCount = Math.floor(count * 0.02);
     const bodyCount = count - ambientCount;
 
-    const pickCandidate = (u) => {
-      let lo = 0, hi = candW.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (candW[mid] < u) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo;
-    };
-
-    const phi = 0.61803398875;
-    for (let i = 0; i < count; i++) {
-      const i3 = i * 3, i4 = i * 4;
-      const seed = hash1(i + 2.71);
-
-      if (i >= bodyCount) {
-        const r1 = hash1(i * 1.73 + 5.1), r2 = hash1(i * 2.41 + 11.7), r3 = hash1(i * 3.89 + 19.3);
-        const ang = r1 * Math.PI * 2;
-        const rad = 0.36 + Math.sqrt(r2) * 0.52;
-        bufPosTo[i3] = Math.cos(ang) * rad * Math.max(spanX, 0.52);
-        bufPosTo[i3 + 1] = Math.sin(ang) * rad * Math.max(spanY, 0.52) + 0.08;
-        bufPosTo[i3 + 2] = (r3 - 0.5) * 0.62;
-        bufColTo[i4] = 0.68; bufColTo[i4 + 1] = 0.68; bufColTo[i4 + 2] = 0.68; bufColTo[i4 + 3] = 0.28 + seed * 0.20;
-        bufMeta[i4] = 0.12; bufMeta[i4 + 1] = 3.0; bufMeta[i4 + 2] = 0.62 + seed * 0.35; bufMeta[i4 + 3] = seed;
-        bufNormal[i3] = Math.cos(ang); bufNormal[i3 + 1] = Math.sin(ang); bufNormal[i3 + 2] = 0.35;
-        continue;
-      }
-
-      const u = ((i + hash1(i * 1.37)) / bodyCount) * totalW;
-      const ci = pickCandidate(u);
-      const px = candX[ci], py = candY[ci], edge = candEdge[ci], ang = candAng[ci];
-
-      const isSharp = edge > 0.26;
-      const jA = (hash1(i * 3.11) - 0.5) * (isSharp ? 0.48 : 0.72);
-      const jB = (hash1(i * 5.77) - 0.5) * (isSharp ? 0.07 : 0.60);
-      const tx = -Math.sin(ang), ty = Math.cos(ang);
-      const gx = Math.cos(ang), gy = Math.sin(ang);
-
-      const nxCoord = ((px + tx * jA + gx * jB) / w - 0.5) * 2.0 * spanX;
-      // Lift specimen slightly (+0.08) to leave room for the obsidian pedestal reflection below
-      const nyCoord = (0.5 - (py + ty * jA + gy * jB) / h) * 2.0 * spanY + 0.08;
-
-      const p4 = (py * w + px) * 4;
-      const r = data[p4] / 255, g = data[p4 + 1] / 255, b = data[p4 + 2] / 255;
-      const luma = lumaMap[py * w + px];
-
-      const distCenter = Math.hypot(nxCoord / (spanX || 1), (nyCoord - 0.08) / (spanY || 1));
-      const centerWeight = Math.max(0.0, 1.0 - distCenter * 0.62);
-      const cleavageStep = Math.sin(nxCoord * 4.5 + nyCoord * 6.2) * 0.07;
-      const z = (0.075 + Math.pow(luma, 0.76) * 0.20 + edge * 0.18) * centerWeight + cleavageStep - 0.12 + (seed - 0.5) * 0.02;
-
-      const lp = ((i * phi) % 1);
-      let layer, size;
-      if ((edge > 0.52 || luma > 0.85) && lp < 0.065) { layer = 2.0; size = 1.18 + seed * 0.66; }
-      else if (isSharp) { layer = 1.0; size = 0.52 + seed * 0.28; }
-      else { layer = 0.0; size = 0.40 + seed * 0.22; }
-
-      const nX = gx * 0.55 + (hash1(i * 7.13) - 0.5) * 0.9;
-      const nY = -gy * 0.55 + (hash1(i * 8.27) - 0.5) * 0.9;
-      const nZ = 0.65 + hash1(i * 9.41) * 0.5;
-      const nLen = Math.hypot(nX, nY, nZ) || 1;
-
-      bufPosTo[i3] = nxCoord; bufPosTo[i3 + 1] = nyCoord; bufPosTo[i3 + 2] = z;
-      bufColTo[i4] = r; bufColTo[i4 + 1] = g; bufColTo[i4 + 2] = b; bufColTo[i4 + 3] = luma;
-      bufMeta[i4] = edge; bufMeta[i4 + 1] = layer; bufMeta[i4 + 2] = size; bufMeta[i4 + 3] = seed;
-      bufNormal[i3] = nX / nLen; bufNormal[i3 + 1] = nY / nLen; bufNormal[i3 + 2] = nZ / nLen;
-    }
-
+    imgJob = { w, h, data, lumaMap, candLen, totalW, spanX, spanY, bodyCount };
+    state.buildMode = 'image';
+    state.buildTargetCount = count;
+    const firstChunk = Math.min(count, 24000);
+    writeImageRange(0, firstChunk);
+    activePointCount = firstChunk;
+    state.buildCursor = firstChunk;
     state.transition = 0.0;
     state.transitionStart = performance.now();
-    uploadPointsRange(0, activePointCount);
+    uploadPointsRange(0, firstChunk);
+    if (firstChunk >= count) {
+      state.buildMode = 'none';
+      imgJob = null;
+    }
   }
 
   /* =========================================================================
@@ -1579,13 +1626,28 @@
         mineral = mix(mineral, cAmethyst, smoothstep(0.62, 0.98, bandB) * 0.45);
         mineral = mix(cDeep, mineral, smoothstep(0.04, 0.52, luma * 0.88 + sss * 0.42));
         mineral = mix(mineral, cIce, clamp(glint * 0.95 + edge * 0.10, 0.0, 1.0));
-      } else {
+      } else if (uPreset < 2.5) {
         // PLATINUM MONO: Obsidian charcoal -> liquid silver -> champagne platinum
         vec3 cChar = vec3(0.07, 0.07, 0.09);
         vec3 cSilv = vec3(0.64, 0.63, 0.60);
         vec3 cPlat = vec3(0.98, 0.96, 0.92);
         mineral = mix(cChar, cSilv, smoothstep(0.08, 0.74, luma * 0.90 + sss * 0.25 + bandA * 0.12));
         mineral = mix(mineral, cPlat, clamp(glint * 0.95 + edge * 0.12, 0.0, 1.0));
+      } else {
+        // CHROMA VIVID: High-contrast OLED-black-anchored primary colors + primary-tinted specular halo
+        float srcL = max(0.0008, getLuma(rgb));
+        float maxC = max(rgb.r, max(rgb.g, rgb.b));
+        float minC = min(rgb.r, min(rgb.g, rgb.b));
+        float sat = (maxC - minC) / max(maxC, 0.001);
+        vec3 chromaDiff = rgb - vec3(srcL);
+        // S-curve deepens shadows toward pure OLED black while stretching vivid mid/highs
+        float deepL = pow(clamp(luma, 0.0, 1.0), 1.32);
+        float contrastL = smoothstep(0.04, 0.90, deepL) * 0.94 + deepL * 0.14;
+        float vibBoost = mix(2.10, 1.48, smoothstep(0.24, 0.92, sat)) + uBass * 0.20 + uOnset * 0.24;
+        vec3 vivid = clamp(vec3(contrastL) + chromaDiff * vibBoost * (0.76 + contrastL * 0.62), 0.0, 1.28);
+        vec3 pureHue = mix(vec3(1.0), clamp(rgb / max(maxC, 0.001), 0.0, 1.0), smoothstep(0.05, 0.30, sat));
+        vec3 specHalo = mix(pureHue * 1.18, vec3(1.0), 0.32);
+        return vivid + specHalo * (glint * 0.56 + edge * 0.14);
       }
 
       // Preserve ~28% of original specimen hue nuance inside the gem body so photos feel alive
@@ -1640,30 +1702,46 @@
       float wmMask = 1.0 - smoothstep(0.70, 0.78, uvP.x) * smoothstep(0.84, 0.90, uvP.y) * (1.0 - smoothstep(0.04, 0.16, sat));
       float bgMask = mix(1.0, bokehCut * wmMask, uCutBg);
 
-      // Smooth outer optical vignette to dissolve any residual edge haze
-      vec2 uvC = (uvP - 0.5) * 2.0;
-      float radialFade = 1.0 - smoothstep(0.82, 1.05, length(uvC * vec2(0.95, 0.92)));
-      float borderFade = smoothstep(0.0, 0.03, uvP.x) * smoothstep(1.0, 0.97, uvP.x) *
-                         smoothstep(0.0, 0.03, uvP.y) * smoothstep(1.0, 0.97, uvP.y);
+      // Soft rounded-square (superellipse) fade dissolves edges naturally without circular spotlight artifact
+      vec2 q = abs((uvP - 0.5) * 2.0) - vec2(0.84);
+      float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      float softFrameFade = 1.0 - smoothstep(0.02, 0.16, boxDist);
 
       float diag = dot(p, vec2(0.58, 0.81)) * 0.22 + 0.22;
       float transMask = uTransition > 0.99 ? 1.0 : smoothstep(0.38 + diag, 0.82 + diag, uTransition);
 
-      // Directional tilt-driven specular facet glint (replaces uniform white chalk lines)
-      vec3 norm = normalize(vec3(-grad * 4.8, 0.68));
+      vec3 norm = normalize(vec3(-grad * 5.0, 0.66));
       vec3 lDir = normalize(vec3(0.45 - uRot.y * 1.6, 0.55 + uRot.x * 1.6, 0.72));
-      float glint = pow(max(dot(norm, lDir), 0.0), 16.0) * (0.28 + edge * 1.15) + uOnset * edge * 0.35;
+      float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25) + uOnset * edge * 0.42;
 
       vec3 graded = gradeGem(rgb, luma, p, edge, glint);
-      float stria = 0.96 + 0.04 * sin(uvP.y * 220.0 + uvP.x * 20.0);
+      float stria = 0.988 + 0.012 * sin(uvP.y * 240.0 + uvP.x * 16.0);
       graded *= stria;
 
-      float alpha = darkMask * bgMask * borderFade * radialFade * transMask * (0.42 + luma * 0.38 + edge * 0.16) * (0.48 + uLum * 0.62);
-      alpha = clamp(alpha, 0.0, 0.88);
-      if (isReflection > 0.5) {
-        graded *= 0.84;
-        alpha *= 0.40;
-      }
+      float alpha = darkMask * bgMask * softFrameFade * transMask * (0.44 + luma * 0.38 + edge * 0.18) * (0.48 + uLum * 0.62);
+      alpha = clamp(alpha, 0.0, 0.90);
+      return vec4(graded * alpha, alpha);
+    }
+
+    // Ultra-lightweight single-tap mirror reflection pass (cuts fragment texture fetches in half)
+    vec4 evalReflection(vec2 p, vec2 tiltShift) {
+      float spanX = uTexAspect >= 1.0 ? 0.82 : 0.82 * uTexAspect;
+      float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
+      vec2 uv = vec2(p.x / (2.0 * spanX) + 0.5, 0.5 - p.y / (2.0 * spanY)) + tiltShift * 0.22;
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+
+      vec4 texC = texture2D(uTex, uv);
+      float luma = getLuma(texC.rgb) * texC.a;
+      float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
+      float darkMask = smoothstep(0.05, 0.16, luma);
+      float bgDist = length(texC.rgb - uBgColor);
+      float bgMask = mix(1.0, smoothstep(uBgTol * 0.72, uBgTol * 1.45, bgDist + sat * 0.85), uCutBg);
+      vec2 q = abs((uv - 0.5) * 2.0) - vec2(0.84);
+      float softFrameFade = 1.0 - smoothstep(0.02, 0.16, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
+
+      vec3 graded = gradeGem(texC.rgb, luma, p, 0.0, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
+      float reflGain = uPreset >= 2.5 ? 0.52 : 0.42;
+      float alpha = darkMask * bgMask * softFrameFade * (0.34 + luma * 0.34) * (0.48 + uLum * 0.62) * reflGain;
       return vec4(graded * alpha, alpha);
     }
 
@@ -1672,30 +1750,26 @@
       if (uAspect > 1.0) world.x *= uAspect;
       else world.y /= uAspect;
 
-      float scale = (1.65 / (2.35 / max(0.65, uZoom))) * (1.0 + uBass * 0.026);
+      float scale = (1.65 / (2.35 / max(0.60, uZoom))) * (1.0 + uBass * 0.020);
       vec2 p = world / scale;
-      vec2 tiltShift = vec2(-uRot.y, uRot.x) * 0.055;
+      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.055 + uBass * 0.018);
 
       float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
       float baseY = -spanY + 0.08;
 
-      // Specimen lifted slightly (+0.08) above the obsidian mirror pedestal plane
       vec4 mainCol = evalSpecimen(p - vec2(0.0, 0.08), tiltShift, 0.0);
 
-      // Obsidian mirror pedestal reflection below baseY with gentle vertical spread
       vec4 reflCol = vec4(0.0);
-      if (p.y < baseY && p.y > baseY - 0.65) {
+      if (p.y < baseY && p.y > baseY - 0.62) {
         float dist = baseY - p.y;
-        float ripple = sin(dist * 82.0 + uTime * 1.3) * 0.0022 * (1.0 + uBass * 1.4);
-        float spreadY = dist * 0.032;
-        vec2 rp0 = vec2(p.x + ripple, baseY + dist * 1.12 - 0.08);
-        vec2 rp1 = vec2(p.x - ripple * 0.6, baseY + (dist + spreadY) * 1.12 - 0.08);
-        reflCol = (evalSpecimen(rp0, tiltShift, 1.0) * 0.62 + evalSpecimen(rp1, tiltShift, 1.0) * 0.38) * exp(-dist * 4.2);
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0020 * (1.0 + uBass * 1.3);
+        vec2 rp = vec2(p.x + ripple, baseY + dist * 1.12 - 0.08);
+        reflCol = evalReflection(rp, tiltShift) * exp(-dist * 4.4);
       }
 
       // Razor-faint obsidian horizon sheen line directly under the specimen base
       float horizon = exp(-abs(p.y - baseY) * 160.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.14 + uBass * 0.08);
-      vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : vec3(0.88, 0.86, 0.82));
+      vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : vec3(0.86, 0.92, 1.00)));
 
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
       outCol.rgb += hCol * horizon;
@@ -1736,6 +1810,7 @@
     varying float vLayer;
     varying float vSeed;
     varying float vGlint;
+    varying float vChroma;
 
     vec3 applyLuxuryMineral(vec3 srcRgb, float luma, vec3 p, float edge, float glint) {
       float bandA = sin(p.y * 5.8 + p.x * 3.8 + p.z * 2.8) * 0.5 + 0.5;
@@ -1749,10 +1824,18 @@
         vec3 cIce = vec3(0.94, 0.98, 1.00);
         vec3 c = mix(cTeal, cCobalt, bandA);
         return mix(c, cIce, clamp(glint * 0.92 + edge * 0.26, 0.0, 1.0));
-      } else {
+      } else if (uPreset < 2.5) {
         vec3 cSilv = vec3(0.76, 0.75, 0.72);
         vec3 cPlat = vec3(0.99, 0.97, 0.93);
         return mix(cSilv, cPlat, clamp(glint * 0.92 + edge * 0.28, 0.0, 1.0));
+      } else {
+        // CHROMA VIVID: Super-vivid primary-color luminous grains with white-hot pinpoint core
+        float maxC = max(srcRgb.r, max(srcRgb.g, srcRgb.b));
+        float minC = min(srcRgb.r, min(srcRgb.g, srcRgb.b));
+        float sat = (maxC - minC) / max(maxC, 0.001);
+        vec3 purePrimary = mix(vec3(1.0), clamp(srcRgb / max(maxC, 0.001), 0.0, 1.0), smoothstep(0.04, 0.30, sat));
+        vec3 glowCol = mix(srcRgb * 1.50, purePrimary * (1.22 + uOnset * 0.32 + uBass * 0.18), 0.76);
+        return mix(glowCol, vec3(1.0), clamp(glint * 0.42, 0.0, 0.50));
       }
     }
 
@@ -1840,15 +1923,19 @@
       float glint = clamp(spec * 1.45 + onsetWave * (layer > 1.5 ? 1.45 : 0.45), 0.0, 1.0);
       vGlint = glint;
 
+      float isChroma = uPreset >= 2.5 ? 1.0 : 0.0;
+      vChroma = isChroma;
       float isFlash = (layer > 1.5 && layer < 2.5) ? 1.0 : 0.0;
-      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42));
-      gl_PointSize = clamp(ptSize * uDpr, 1.0, mix(1.85, 3.8, isFlash));
+      float chromaSizeBoost = mix(1.0, 1.12 + isFlash * 0.16 + edge * 0.10, isChroma);
+      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42)) * chromaSizeBoost;
+      gl_PointSize = clamp(ptSize * uDpr, 1.0, mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, isFlash));
 
       vColor = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
-      // Restrained pinpoint sparkle alpha: crisp on edges, whisper-fine frost on broad planes
+      // Restrained pinpoint sparkle alpha: crisp on edges, whisper-fine frost on broad planes; CHROMA boosts luminous grain contrast
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
+      float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
       float dustFade = 1.0 - clamp(dustLift * 3.8, 0.0, 0.72);
-      vAlpha = clamp(baseAlpha * uDensityComp * dustFade * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85), 0.0, 0.84);
+      vAlpha = clamp(baseAlpha * chromaAlphaBoost * uDensityComp * dustFade * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85), 0.0, mix(0.84, 0.96, isChroma));
       vLayer = layer;
       vSeed = seed;
     }
@@ -1862,6 +1949,7 @@
     varying float vLayer;
     varying float vSeed;
     varying float vGlint;
+    varying float vChroma;
 
     void main() {
       if (vAlpha <= 0.005) discard;
@@ -1885,7 +1973,12 @@
       }
 
       if (shape <= 0.01) discard;
-      gl_FragColor = vec4(vColor + vec3(vGlint * 0.36), clamp(shape * vAlpha, 0.0, 0.86));
+      float coreHot = smoothstep(0.24, 0.02, length(p));
+      vec3 finalRgb = vChroma > 0.5
+        ? (vColor * (1.08 + vGlint * 0.46) + vec3(coreHot * (0.26 + vGlint * 0.42)))
+        : (vColor + vec3(vGlint * 0.36));
+      float maxA = vChroma > 0.5 ? 0.96 : 0.86;
+      gl_FragColor = vec4(finalRgb, clamp(shape * vAlpha, 0.0, maxA));
     }
   `;
 
@@ -2383,7 +2476,10 @@
     },
     setNativeConnected(connected, sourceName) {
       state.nativeConnected = Boolean(connected);
-      if (connected && sourceName) showToast('Linked · ' + sourceName);
+      if (connected && sourceName && state.lastNativeSource !== sourceName) {
+        state.lastNativeSource = sourceName;
+        showToast('Linked · ' + sourceName);
+      }
     },
     setFft(bass, mid, treble, onset) {
       state.nativeFftOverride = { bass: bass || 0, mid: mid || 0, treble: treble || 0, onset: onset || 0 };
