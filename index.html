@@ -1811,6 +1811,7 @@
     varying float vSeed;
     varying float vGlint;
     varying float vChroma;
+    varying float vSpark;
 
     vec3 applyLuxuryMineral(vec3 srcRgb, float luma, vec3 p, float edge, float glint) {
       float bandA = sin(p.y * 5.8 + p.x * 3.8 + p.z * 2.8) * 0.5 + 0.5;
@@ -1926,16 +1927,25 @@
       float isChroma = uPreset >= 2.5 ? 1.0 : 0.0;
       vChroma = isChroma;
       float isFlash = (layer > 1.5 && layer < 2.5) ? 1.0 : 0.0;
+
+      // ~8% elite high-luminance beat-synced diamond sparks along edges and bright facets
+      float sparkSel = step(0.915, fract(seed * 37.17 + edge * 2.31));
+      float sparkPulse = pow(0.5 + 0.5 * sin(uTime * (3.1 + seed * 4.4) + seed * 41.0), 2.4);
+      float spark = sparkSel * smoothstep(0.12, 0.68, edge + colData.a * 0.60) * (0.35 + sparkPulse * 0.65 + uOnset * 0.85 + uBass * 0.35);
+      vSpark = clamp(spark, 0.0, 1.4);
+
       float chromaSizeBoost = mix(1.0, 1.12 + isFlash * 0.16 + edge * 0.10, isChroma);
-      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42)) * chromaSizeBoost;
-      gl_PointSize = clamp(ptSize * uDpr, 1.0, mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, isFlash));
+      float sparkSizeBoost = 1.0 + vSpark * (0.68 + isChroma * 0.32);
+      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42)) * chromaSizeBoost * sparkSizeBoost;
+      gl_PointSize = clamp(ptSize * uDpr, 1.0, mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, max(isFlash, step(0.25, vSpark))));
 
       vColor = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
-      // Restrained pinpoint sparkle alpha: crisp on edges, whisper-fine frost on broad planes; CHROMA boosts luminous grain contrast
+      // Restrained pinpoint sparkle alpha: crisp on edges, whisper-fine frost on broad planes; ~8% diamond sparks pop cleanly
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
       float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
+      float sparkAlphaAdd = vSpark * (0.48 + isChroma * 0.24);
       float dustFade = 1.0 - clamp(dustLift * 3.8, 0.0, 0.72);
-      vAlpha = clamp(baseAlpha * chromaAlphaBoost * uDensityComp * dustFade * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85), 0.0, mix(0.84, 0.96, isChroma));
+      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * uDensityComp * dustFade * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vLayer = layer;
       vSeed = seed;
     }
@@ -1950,6 +1960,7 @@
     varying float vSeed;
     varying float vGlint;
     varying float vChroma;
+    varying float vSpark;
 
     void main() {
       if (vAlpha <= 0.005) discard;
@@ -1972,12 +1983,19 @@
         shape = shape * shape;
       }
 
+      if (vSpark > 0.20) {
+        float starH = smoothstep(0.085, 0.0, abs(rp.y)) * smoothstep(0.48, 0.02, abs(rp.x));
+        float starV = smoothstep(0.085, 0.0, abs(rp.x)) * smoothstep(0.48, 0.02, abs(rp.y));
+        float starCore = smoothstep(0.26, 0.01, length(p));
+        float starShape = max(max(starH, starV) * 0.88, starCore);
+        shape = max(shape, starShape * clamp(vSpark, 0.0, 1.0));
+      }
       if (shape <= 0.01) discard;
       float coreHot = smoothstep(0.24, 0.02, length(p));
       vec3 finalRgb = vChroma > 0.5
-        ? (vColor * (1.08 + vGlint * 0.46) + vec3(coreHot * (0.26 + vGlint * 0.42)))
-        : (vColor + vec3(vGlint * 0.36));
-      float maxA = vChroma > 0.5 ? 0.96 : 0.86;
+        ? (vColor * (1.08 + vGlint * 0.46 + vSpark * 0.42) + vec3(coreHot * (0.28 + vGlint * 0.42 + vSpark * 0.52)))
+        : (vColor * (1.0 + vSpark * 0.32) + vec3(vGlint * 0.36 + coreHot * vSpark * 0.55));
+      float maxA = (vChroma > 0.5 || vSpark > 0.25) ? 0.98 : 0.86;
       gl_FragColor = vec4(finalRgb, clamp(shape * vAlpha, 0.0, maxA));
     }
   `;

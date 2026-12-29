@@ -196,19 +196,10 @@ class MainActivity : AppCompatActivity() {
         val comp = ComponentName(this, MeridianNotificationListener::class.java)
         try {
             val sessions = mgr.getActiveSessions(comp)
-            val best = sessions.firstOrNull {
-                it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
-            } ?: sessions.firstOrNull() ?: return
+            val best = MediaBridgeBus.pickBestController(sessions) ?: return
             MediaBridgeBus.activeController = best
-            val meta = best.metadata
-            val title = meta?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: ""
-            val artist = meta?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) ?: ""
-            val bmp = meta?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART)
-            val uri = meta?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-                ?: meta?.getString(android.media.MediaMetadata.METADATA_KEY_ART_URI)
-            val playing = best.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING
-            MediaBridgeBus.publish(TrackSnapshot(title, artist, best.packageName ?: "", playing, bmp, uri))
+            val snap = MediaBridgeBus.snapshotFrom(best) ?: return
+            MediaBridgeBus.publish(snap)
         } catch (_: Throwable) {
         }
     }

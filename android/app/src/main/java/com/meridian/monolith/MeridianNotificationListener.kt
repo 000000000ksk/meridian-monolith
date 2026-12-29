@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
@@ -27,6 +28,88 @@ object MediaBridgeBus {
 
     @Volatile
     var onTrackUpdate: ((TrackSnapshot) -> Unit)? = null
+
+    private val musicPackages = listOf(
+        "spotify",
+        "youtube.music",
+        "apple.android.music",
+        "soundcloud",
+        "amazon.mp3",
+        "tidal",
+        "deezer",
+        "line.music",
+        "awa",
+        "bandcamp",
+        "poweramp",
+        "musicolet",
+        "blackplayer",
+        "neutron",
+        "foobar2000"
+    )
+
+    fun isDedicatedMusicApp(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        val lower = pkg.lowercase()
+        return musicPackages.any { lower.contains(it) }
+    }
+
+    fun scoreController(ctrl: MediaController, stickyToken: MediaSession.Token?): Int {
+        var score = 0
+        val st = ctrl.playbackState?.state
+        val isPlaying = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+        if (isPlaying) score += 1000
+        if (isDedicatedMusicApp(ctrl.packageName)) score += 200
+        val meta = ctrl.metadata
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: ""
+        if (title.isNotBlank()) score += 50
+        val hasArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) != null ||
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_ART) != null ||
+            !meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI).isNullOrBlank() ||
+            !meta?.getString(MediaMetadata.METADATA_KEY_ART_URI).isNullOrBlank()
+        if (hasArt) score += 30
+        if (stickyToken != null && ctrl.sessionToken == stickyToken) score += 25
+        return score
+    }
+
+    fun pickBestController(
+        controllers: List<MediaController>,
+        stickyToken: MediaSession.Token? = activeController?.sessionToken
+    ): MediaController? {
+        if (controllers.isEmpty()) return null
+        return controllers.maxByOrNull { scoreController(it, stickyToken) }
+    }
+
+    fun snapshotFrom(controller: MediaController): TrackSnapshot? {
+        val meta = controller.metadata
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: ""
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: ""
+        val bmp = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val uri = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+        val st = controller.playbackState?.state
+        val playing = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+
+        // Ignore transient empty metadata frames during track transitions
+        if (title.isBlank() && bmp == null && uri.isNullOrBlank()) return null
+
+        return TrackSnapshot(
+            title = title,
+            artist = artist,
+            packageName = controller.packageName ?: "",
+            isPlaying = playing,
+            artBitmap = bmp,
+            artUri = uri
+        )
+    }
 
     fun publish(snapshot: TrackSnapshot) {
         latest = snapshot
@@ -52,21 +135,11 @@ object MediaBridgeBus {
 class MeridianNotificationListener : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
-    private var currentController: MediaController? = null
-
-    private val controllerCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            pushFromController(currentController)
-        }
-
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            pushFromController(currentController)
-        }
-    }
+    private val tracked = LinkedHashMap<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-            bindBestController(controllers ?: emptyList())
+            syncControllers(controllers ?: emptyList())
         }
 
     override fun onListenerConnected() {
@@ -75,7 +148,7 @@ class MeridianNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        detachCurrentController()
+        clearTrackedControllers()
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
         } catch (_: Throwable) {
@@ -89,71 +162,72 @@ class MeridianNotificationListener : NotificationListenerService() {
         val comp = ComponentName(this, MeridianNotificationListener::class.java)
         try {
             mgr.addOnActiveSessionsChangedListener(sessionsChangedListener, comp)
-            bindBestController(mgr.getActiveSessions(comp))
+            syncControllers(mgr.getActiveSessions(comp))
         } catch (_: SecurityException) {
             // Notification access not yet granted
         }
     }
 
-    private fun bindBestController(controllers: List<MediaController>) {
-        if (controllers.isEmpty()) {
-            detachCurrentController()
-            return
-        }
-        val preferred = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.first()
+    @Synchronized
+    private fun syncControllers(controllers: List<MediaController>) {
+        val incomingTokens = controllers.map { it.sessionToken }.toSet()
 
-        if (currentController?.sessionToken == preferred.sessionToken) {
-            pushFromController(currentController)
-            return
+        val removed = tracked.keys.filter { it !in incomingTokens }
+        for (tok in removed) {
+            val entry = tracked.remove(tok)
+            if (entry != null) {
+                try {
+                    entry.first.unregisterCallback(entry.second)
+                } catch (_: Throwable) {
+                }
+            }
         }
 
-        detachCurrentController()
-        currentController = preferred
-        MediaBridgeBus.activeController = preferred
-        try {
-            preferred.registerCallback(controllerCallback)
-        } catch (_: Throwable) {
+        for (ctrl in controllers) {
+            val tok = ctrl.sessionToken
+            if (tok !in tracked) {
+                val cb = object : MediaController.Callback() {
+                    override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        evaluateAndPublishBest()
+                    }
+
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        evaluateAndPublishBest()
+                    }
+                }
+                try {
+                    ctrl.registerCallback(cb)
+                    tracked[tok] = Pair(ctrl, cb)
+                } catch (_: Throwable) {
+                }
+            }
         }
-        pushFromController(preferred)
+
+        evaluateAndPublishBest()
     }
 
-    private fun detachCurrentController() {
-        try {
-            currentController?.unregisterCallback(controllerCallback)
-        } catch (_: Throwable) {
+    @Synchronized
+    private fun clearTrackedControllers() {
+        for ((_, pair) in tracked) {
+            try {
+                pair.first.unregisterCallback(pair.second)
+            } catch (_: Throwable) {
+            }
         }
-        currentController = null
+        tracked.clear()
         MediaBridgeBus.activeController = null
     }
 
-    private fun pushFromController(controller: MediaController?) {
-        controller ?: return
-        val meta = controller.metadata
-        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: ""
-        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: ""
-        val bmp = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val uri = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
-        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
-
-        MediaBridgeBus.publish(
-            TrackSnapshot(
-                title = title,
-                artist = artist,
-                packageName = controller.packageName ?: "",
-                isPlaying = playing,
-                artBitmap = bmp,
-                artUri = uri
-            )
-        )
+    @Synchronized
+    private fun evaluateAndPublishBest() {
+        val activeList = tracked.values.map { it.first }
+        if (activeList.isEmpty()) {
+            MediaBridgeBus.activeController = null
+            return
+        }
+        val best = MediaBridgeBus.pickBestController(activeList) ?: return
+        MediaBridgeBus.activeController = best
+        val snap = MediaBridgeBus.snapshotFrom(best) ?: return
+        MediaBridgeBus.publish(snap)
     }
 }
