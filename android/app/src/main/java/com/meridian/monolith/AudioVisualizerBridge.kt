@@ -1,0 +1,98 @@
+package com.meridian.monolith
+
+import android.media.audiofx.Visualizer
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+class AudioVisualizerBridge(
+    private val onBands: (bass: Float, mid: Float, treble: Float, onset: Float) -> Unit
+) {
+    private var visualizer: Visualizer? = null
+    private var peakBass = 0.22f
+    private var peakMid = 0.20f
+    private var peakTreble = 0.16f
+    private var bassAvg = 0.10f
+    private var lastEmitMs = 0L
+
+    fun start(): Boolean {
+        if (visualizer != null) return true
+        return try {
+            val viz = Visualizer(0)
+            val range = Visualizer.getCaptureSizeRange()
+            val captureSize = min(1024, range[1]).coerceAtLeast(range[0])
+            viz.captureSize = captureSize
+            val rate = min(Visualizer.getMaxCaptureRate(), 30000)
+            viz.setDataCaptureListener(
+                object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
+
+                    override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                        if (fft == null || fft.size < 8) return
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitMs < 28L) return
+                        lastEmitMs = now
+                        processFft(fft, samplingRate / 1000.0)
+                    }
+                },
+                rate,
+                false,
+                true
+            )
+            viz.enabled = true
+            visualizer = viz
+            true
+        } catch (_: Throwable) {
+            stop()
+            false
+        }
+    }
+
+    private fun processFft(fft: ByteArray, sampleRateHz: Double) {
+        val bins = fft.size / 2
+        val binHz = if (sampleRateHz > 0) sampleRateHz / fft.size.toDouble() else 43.0
+
+        fun avgBand(loHz: Double, hiHz: Double): Float {
+            val b0 = max(1, (loHz / binHz).toInt())
+            val b1 = min(bins - 1, (hiHz / binHz).toInt())
+            if (b1 < b0) return 0f
+            var sum = 0.0
+            var cnt = 0
+            for (i in b0..b1) {
+                val re = fft[i * 2].toDouble()
+                val im = fft[i * 2 + 1].toDouble()
+                val mag = hypot(re, im) / 128.0
+                sum += mag
+                cnt++
+            }
+            return if (cnt > 0) (sum / cnt).toFloat() else 0f
+        }
+
+        val rawBass = avgBand(20.0, 160.0)
+        val rawMid = avgBand(160.0, 2000.0)
+        val rawTreble = avgBand(2000.0, 12000.0)
+
+        peakBass = max(rawBass, max(peakBass * 0.992f, 0.14f))
+        peakMid = max(rawMid, max(peakMid * 0.992f, 0.12f))
+        peakTreble = max(rawTreble, max(peakTreble * 0.992f, 0.08f))
+
+        val nBass = min(1.0f, rawBass / peakBass)
+        val nMid = min(1.0f, rawMid / peakMid)
+        val nTreble = min(1.0f, rawTreble / peakTreble)
+
+        bassAvg = bassAvg * 0.88f + nBass * 0.12f
+        val delta = nBass - bassAvg
+        val onset = if (delta > 0.16f) min(1.0f, delta * 2.6f) else 0f
+
+        onBands(nBass, nMid, nTreble, onset)
+    }
+
+    fun stop() {
+        try {
+            visualizer?.enabled = false
+            visualizer?.release()
+        } catch (_: Throwable) {
+        }
+        visualizer = null
+    }
+}
