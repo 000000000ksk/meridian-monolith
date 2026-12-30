@@ -13,6 +13,7 @@ class AudioVisualizerBridge(
     private var peakMid = 0.20f
     private var peakTreble = 0.16f
     private var bassAvg = 0.10f
+    private var snareAvg = 0.10f
     private var lastEmitMs = 0L
 
     fun start(): Boolean {
@@ -29,9 +30,6 @@ class AudioVisualizerBridge(
 
                     override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
                         if (fft == null || fft.size < 8) return
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmitMs < 46L) return
-                        lastEmitMs = now
                         processFft(fft, samplingRate / 1000.0)
                     }
                 },
@@ -69,8 +67,8 @@ class AudioVisualizerBridge(
         }
 
         val rawBass = avgBand(20.0, 160.0)
-        val rawMid = avgBand(160.0, 2000.0)
-        val rawTreble = avgBand(2000.0, 12000.0)
+        val rawMid = avgBand(160.0, 2200.0)
+        val rawTreble = avgBand(2200.0, 12000.0)
 
         peakBass = max(rawBass, max(peakBass * 0.992f, 0.14f))
         peakMid = max(rawMid, max(peakMid * 0.992f, 0.12f))
@@ -80,9 +78,23 @@ class AudioVisualizerBridge(
         val nMid = min(1.0f, rawMid / peakMid)
         val nTreble = min(1.0f, rawTreble / peakTreble)
 
-        bassAvg = bassAvg * 0.88f + nBass * 0.12f
-        val delta = nBass - bassAvg
-        val onset = if (delta > 0.16f) min(1.0f, delta * 2.6f) else 0f
+        // Dual-band onset: captures both kick drum (low) and snare/percussion snap (mid-high)
+        bassAvg = bassAvg * 0.86f + nBass * 0.14f
+        val snareNow = nMid * 0.65f + nTreble * 0.50f
+        snareAvg = snareAvg * 0.86f + snareNow * 0.14f
+
+        val kickDelta = nBass - bassAvg
+        val snareDelta = snareNow - snareAvg
+        val kickOnset = if (kickDelta > 0.14f) min(1.0f, kickDelta * 2.8f) else 0f
+        val snareOnset = if (snareDelta > 0.15f) min(1.0f, snareDelta * 2.5f) else 0f
+        val onset = max(kickOnset, snareOnset)
+
+        // Steady-state 40ms throttle, bypassed immediately (>=16ms) on crisp drum/snare transients
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastEmitMs
+        val isSharpHit = onset >= 0.30f
+        if ((!isSharpHit && elapsed < 40L) || (isSharpHit && elapsed < 16L)) return
+        lastEmitMs = now
 
         onBands(nBass, nMid, nTreble, onset)
     }

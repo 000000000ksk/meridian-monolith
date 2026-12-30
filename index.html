@@ -1130,8 +1130,8 @@
       audioMetrics.strikeRate += (0.65 - audioMetrics.strikeRate) * Math.min(1.0, dt * 0.6);
     }
 
-    // Under-the-hood Real-Time BPM Estimation (IOI median + octave folding) & Soft PLL Beat Lock
-    const beatPeakHit = hasSignal && (rawOnset > 0.30 || rel > 0.40) && (elapsedSec - audioMetrics.lastPeakSec) > 0.24;
+    // Under-the-hood Real-Time BPM Estimation (72-192 BPM, kick+snare IOI) & Predictive Phase-Lead PLL
+    const beatPeakHit = hasSignal && (rawOnset > 0.28 || mtStrike > 0.38 || rel > 0.38) && (elapsedSec - audioMetrics.lastPeakSec) > 0.21;
     if (beatPeakHit) {
       audioMetrics.lastPeakSec = elapsedSec;
       const ot = audioMetrics.onsetTimes;
@@ -1142,10 +1142,10 @@
         const bpms = [];
         for (let i = 1; i < ot.length; i++) {
           const gap = ot[i] - ot[i - 1];
-          if (gap >= 0.22 && gap <= 2.2) {
+          if (gap >= 0.20 && gap <= 2.2) {
             let b = 60.0 / gap;
-            while (b < 66.0) b *= 2.0;
-            while (b > 168.0) b *= 0.5;
+            while (b < 72.0) b *= 2.0;
+            while (b > 192.0) b *= 0.5;
             bpms.push(b);
           }
         }
@@ -1157,13 +1157,13 @@
             if (Math.abs(bpms[i] - med) < med * 0.11) inliers++;
           }
           const conf = inliers / bpms.length;
-          audioMetrics.estBpm += (med - audioMetrics.estBpm) * (0.14 + conf * 0.14);
-          audioMetrics.bpmConf += (conf - audioMetrics.bpmConf) * 0.22;
+          audioMetrics.estBpm += (med - audioMetrics.estBpm) * (0.18 + conf * 0.16);
+          audioMetrics.bpmConf += (conf - audioMetrics.bpmConf) * 0.26;
         }
       }
-      // Soft PLL phase nudge toward downbeat (0.0) without jarring snaps
+      // Soft PLL phase lock toward beat 0.0
       const err = audioMetrics.beatPhase < 0.5 ? -audioMetrics.beatPhase : (1.0 - audioMetrics.beatPhase);
-      audioMetrics.beatPhase = (audioMetrics.beatPhase + err * 0.26 + 1.0) % 1.0;
+      audioMetrics.beatPhase = (audioMetrics.beatPhase + err * 0.32 + 1.0) % 1.0;
     } else if (!hasSignal || (elapsedSec - audioMetrics.lastPeakSec) > 2.2) {
       audioMetrics.bpmConf *= Math.exp(-dt * 0.55);
     }
@@ -1174,16 +1174,20 @@
       audioMetrics.beatPhase -= Math.floor(audioMetrics.beatPhase);
       audioMetrics.beatIndex = (audioMetrics.beatIndex + 1) & 3;
       if (audioMetrics.beatIndex === 0 && hasSignal && audioMetrics.bpmConf > 0.35) {
-        audioMetrics.barAccent = Math.min(1.0, Math.max(audioMetrics.barAccent, 0.80 * audioMetrics.bpmConf));
+        audioMetrics.barAccent = Math.min(1.0, Math.max(audioMetrics.barAccent, 0.82 * audioMetrics.bpmConf));
       }
     }
-    audioMetrics.barAccent *= Math.exp(-dt * 2.1);
-    const beatPush = Math.pow(Math.max(0.0, 1.0 - audioMetrics.beatPhase), 2.4);
+    audioMetrics.barAccent *= Math.exp(-dt * 2.2);
+
+    // 72ms predictive phase lead offsets Android Visualizer & audio output buffer latency
+    const leadPhase = (audioMetrics.beatPhase + 0.072 * beatsPerSec) % 1.0;
+    const beatPush = Math.pow(Math.max(0.0, 1.0 - leadPhase), 2.5);
     audioMetrics.beatPulse = hasSignal ? (beatPush * audioMetrics.bpmConf) : 0.0;
-    const barWave = 0.5 + 0.5 * Math.sin((audioMetrics.beatIndex + audioMetrics.beatPhase) * Math.PI * 0.5);
+    const barWave = 0.5 + 0.5 * Math.sin((audioMetrics.beatIndex + leadPhase) * Math.PI * 0.5);
 
     const stillRelScale = Math.max(0.6, Math.min(1.8, audioMetrics.strikeRate));
-    const atkB = mode === 0 ? 0.58 : (mode === 1 ? 0.16 : 0.28);
+    // Zero-lag transient attack on PULSE when a crisp drum/snare onset arrives
+    const atkB = mode === 0 ? (rawOnset > 0.28 ? 0.92 : 0.68) : (mode === 1 ? 0.16 : 0.28);
     const relB = mode === 0 ? 0.14 : (mode === 1 ? 0.045 : 0.026 * stillRelScale);
     const atkM = mode === 0 ? 0.34 : (mode === 1 ? 0.14 : 0.42);
     const relM = mode === 0 ? 0.08 : (mode === 1 ? 0.042 : 0.022 * stillRelScale);
@@ -1763,10 +1767,13 @@
         float deepL = pow(clamp(luma, 0.0, 1.0), 1.32);
         float contrastL = smoothstep(0.04, 0.90, deepL) * 0.94 + deepL * 0.14;
         float vibBoost = mix(2.10, 1.48, smoothstep(0.24, 0.92, sat)) + uBass * 0.20 + uOnset * 0.24;
-        vec3 vivid = clamp(vec3(contrastL) + chromaDiff * vibBoost * (0.76 + contrastL * 0.62), 0.0, 1.28);
+        vec3 vivid = max(vec3(0.0), vec3(contrastL) + chromaDiff * vibBoost * (0.76 + contrastL * 0.58));
+        // Soft-knee highlight roll-off preserves bright face/fabric detail while keeping OLED blacks & saturated primaries punchy
+        vec3 knee = max(vivid - vec3(0.74), vec3(0.0));
+        vivid = min(vivid, vec3(0.74)) + knee / (vec3(1.0) + knee * 1.15);
         vec3 pureHue = mix(vec3(1.0), clamp(rgb / max(maxC, 0.001), 0.0, 1.0), smoothstep(0.05, 0.30, sat));
-        vec3 specHalo = mix(pureHue * 1.18, vec3(1.0), 0.32);
-        return vivid + specHalo * (glint * 0.56 + edge * 0.14);
+        vec3 specHalo = mix(pureHue * 1.12, vec3(1.0), 0.26);
+        return clamp(vivid + specHalo * (glint * 0.48 + edge * 0.12), 0.0, 1.12);
       }
 
       // Preserve ~28% of original specimen hue nuance inside the gem body so photos feel alive
@@ -1951,6 +1958,8 @@
     varying float vGlint;
     varying float vChroma;
     varying float vSpark;
+    varying float vFlow;
+    varying float vFlowAng;
 
     vec3 applyLuxuryMineral(vec3 srcRgb, float luma, vec3 p, float edge, float glint) {
       float bandA = sin(p.y * 5.8 + p.x * 3.8 + p.z * 2.8) * 0.5 + 0.5;
@@ -2024,40 +2033,53 @@
         colData = aColTo;
       }
 
-      // Split 78% anchored specimen grains (preserves sharp artwork) vs 22% center-out radial flow grains
+      // Split 78% anchored specimen grains (preserves sharp artwork) vs 22% center-clear perimeter aura radial flow
       float isFlow = step(0.78, seed);
       float flowAlphaMul = 1.0;
+      vFlow = 0.0;
+      vFlowAng = 0.0;
 
       if (isFlow > 0.5) {
-        float life = fract(uFlowTime * (0.46 + fract(seed * 19.31) * 0.52) + fract(seed * 7.13));
-        vec2 originXY = pos.xy * (0.22 + 0.42 * fract(seed * 13.7));
-        vec2 dir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.09);
+        float life = fract(uFlowTime * (0.48 + fract(seed * 19.31) * 0.52) + fract(seed * 7.13));
+        vec2 dir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.06);
+        // Spawn from the outer silhouette/perimeter so faces & artwork center stay crystal-clear
+        float rimRad = 0.64 + 0.22 * fract(seed * 13.7);
+        vec2 originXY = mix(dir * rimRad, pos.xy, 0.26);
+        vec2 moveDir = dir;
 
         if (uMotion < 0.5) {
-          // PULSE: Straight high-energy radial rays riding the real beat phase
-          float dist = pow(life, 0.85) * (0.66 + uBass * 0.32 + uDyn * 0.24 + uBeat * 0.18);
+          // PULSE: Crisp straight radial light streaks shooting out from the artwork rim on the beat
+          float dist = pow(life, 0.82) * (0.56 + uBass * 0.30 + uDyn * 0.24 + uBeat * 0.20);
           pos.xy = originXY + dir * dist;
-          pos.z += (life - 0.3) * (0.14 + uBass * 0.16 + uBar * 0.08);
+          pos.z += (life - 0.25) * (0.14 + uBass * 0.16 + uBar * 0.08);
+          vFlow = clamp(0.45 + uBass * 0.40 + uBeat * 0.35, 0.35, 1.0);
         } else if (uMotion < 1.5) {
           // ORBIT: Graceful subtle spiral vortex breathing with 4-beat bar phase
           float spinDir = fract(seed * 11.7) > 0.5 ? 1.0 : -1.0;
           float ang = life * (0.72 + uMid * 0.42 + uBar * 0.32) * spinDir;
           float ca = cos(ang), sa = sin(ang);
           vec2 sDir = vec2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
-          float dist = pow(life, 0.92) * (0.62 + uMid * 0.28 + uBass * 0.20 + uBar * 0.12);
+          float dist = pow(life, 0.90) * (0.54 + uMid * 0.28 + uBass * 0.20 + uBar * 0.12);
           pos.xy = originXY + sDir * dist;
           pos.z += sin(life * 3.14159) * (0.12 + uMid * 0.12 + uBar * 0.06);
+          moveDir = normalize(sDir + vec2(-sDir.y, sDir.x) * (0.35 * spinDir));
+          vFlow = clamp(0.35 + uMid * 0.45 + uBar * 0.25, 0.28, 0.92);
         } else {
-          // STILL: Calm concentric ripple drift that wakes gracefully on piano/minimalist strikes
-          float dist = pow(life, 1.05) * (0.50 + uOnset * 0.32 + uMid * 0.20);
+          // STILL: Delicate concentric ripple streaks that awaken on piano/minimalist strikes
+          float dist = pow(life, 1.04) * (0.46 + uOnset * 0.34 + uMid * 0.20);
           pos.xy = originXY + dir * dist;
           pos.z += sin(life * 3.14159) * (0.05 + uOnset * 0.08);
+          vFlow = clamp(0.22 + uOnset * 0.55 + uMid * 0.25, 0.18, 0.85);
         }
 
-        // Smooth spawn at core -> dissolve cleanly into OLED black outer void
-        float envLife = smoothstep(0.0, 0.16, life) * (1.0 - smoothstep(0.52, 1.0, life));
+        // In screen space (gl_PointCoord.y is downward), flip Y for exact travel angle alignment
+        vFlowAng = atan(-moveDir.y, moveDir.x);
+
+        // Center-clear mask keeps faces/typography pristine while lighting up the outer OLED void
+        float centerClear = smoothstep(0.54, 0.78, length(pos.xy));
+        float envLife = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.54, 1.0, life));
         float stillGate = uMotion > 1.5 ? (0.28 + uOnset * 0.95 + uMid * 0.55) : (0.68 + uBass * 0.35 + uMid * 0.25);
-        flowAlphaMul = clamp(envLife * stillGate * 1.45, 0.0, 1.35);
+        flowAlphaMul = clamp(centerClear * envLife * stillGate * 1.48, 0.0, 1.38);
       } else {
         // Anchored specimen grains: mode-specific drum/vocal/string choreography
         float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
@@ -2131,8 +2153,10 @@
 
       float chromaSizeBoost = mix(1.0, 1.12 + isFlash * 0.16 + edge * 0.10, isChroma);
       float sparkSizeBoost = 1.0 + vSpark * (0.68 + isChroma * 0.32);
-      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42)) * chromaSizeBoost * sparkSizeBoost;
-      gl_PointSize = clamp(ptSize * uDpr, 1.0, mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, max(isFlash, step(0.25, vSpark))));
+      float flowLenBoost = isFlow > 0.5 ? (1.45 + vFlow * 0.75) : 1.0;
+      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42)) * chromaSizeBoost * sparkSizeBoost * flowLenBoost;
+      float maxPt = isFlow > 0.5 ? (4.6 + vFlow * 2.2) : mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, max(isFlash, step(0.25, vSpark)));
+      gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
 
       vColor = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
       // Restrained pinpoint sparkle alpha: crisp on edges, whisper-fine frost on broad planes; ~8% diamond sparks pop cleanly
@@ -2156,6 +2180,8 @@
     varying float vGlint;
     varying float vChroma;
     varying float vSpark;
+    varying float vFlow;
+    varying float vFlowAng;
 
     void main() {
       if (vAlpha <= 0.005) discard;
@@ -2165,7 +2191,15 @@
       vec2 rp = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
 
       float shape = 0.0;
-      if (vLayer > 1.5 && vLayer < 2.5) {
+      if (vFlow > 0.15) {
+        // Directional shooting-star light streak aligned to exact outward flow velocity
+        float fc = cos(-vFlowAng), fs = sin(-vFlowAng);
+        vec2 sp = vec2(p.x * fc - p.y * fs, p.x * fs + p.y * fc);
+        // Tapered tail behind (sp.x < 0) + crisp pinpoint head slightly forward (sp.x > 0)
+        float tail = smoothstep(0.11, 0.01, abs(sp.y)) * smoothstep(-0.48, 0.10, sp.x) * smoothstep(0.32, 0.02, sp.x);
+        float head = smoothstep(0.18, 0.01, length(sp - vec2(0.08, 0.0)));
+        shape = max(tail * (0.72 + vFlow * 0.28), head);
+      } else if (vLayer > 1.5 && vLayer < 2.5) {
         float slit = abs(rp.y) * 6.4 + abs(rp.x) * 0.96;
         float core = length(rp) * 2.8;
         shape = max(smoothstep(0.46, 0.04, slit), smoothstep(0.40, 0.02, core) * 0.72);
