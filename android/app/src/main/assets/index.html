@@ -3165,15 +3165,16 @@
         float isSpurArm = step(0.72, h5) * (1.0 - step(0.90, h5));
         float isClusterKnot = step(0.90, h5);
 
-        float rNorm = mix(pow(h1, 0.74), pow(h1, 1.25) * 0.32, isCoreBulge);
-        // Cluster knots quantize softly to 10 organic H-II star-forming regions along the primary arms
-        float knotIdx = floor(h1 * 10.0);
-        float knotR = 0.16 + (knotIdx + 0.5) / 10.0 * 0.76;
+        // Option C: Core bulge hugs tightly around the album edge via pure crisp stardust density gradient (zero fog)
+        float rNorm = mix(pow(h1, 0.74), pow(h1, 1.45) * 0.36, isCoreBulge);
+        // Golden-ratio organic H-II star-forming knot radii (no uniform grid feel)
+        float knotIdx = floor(h1 * 11.0);
+        float knotR = 0.14 + fract(knotIdx * 0.6180339 + 0.19) * 0.80;
         rNorm = mix(rNorm, knotR, isClusterKnot);
 
         float armPair = floor(fract(h5 * 7.31) * 2.0);
         float armBaseAng = armPair * 3.14159265 + isSpurArm * 1.88;
-        float galR = 0.28 + rNorm * (0.86 + macroOpen * 0.14 + uReverbTail * 0.06);
+        float galR = mix(0.28, 0.18, isCoreBulge) + rNorm * (0.86 + macroOpen * 0.14 + uReverbTail * 0.06);
         float spiralTwist = (2.60 + uTempoNorm * 0.42 + tStrings * 0.16) * log(1.0 + rNorm * 3.5);
         float gArm = (h2 + h3 - 1.0); // Smooth Gaussian-like concentration [-1..1]
         float armWidth = mix(0.23 + rNorm * 0.34, 0.15 + rNorm * 0.22, isSpurArm) * (1.0 - uClimax * 0.09);
@@ -3197,8 +3198,15 @@
           pulseWaveEnv = exp(-pow((galR - waveTargetR) / waveW, 2.0)) * uWaveAmp;
           diskThick += pulseWaveEnv * (0.075 + tDrums * 0.045);
         }
-        // Subtle spherical cluster scatter for H-II knots
-        vec3 knotScatter = vec3((h2 - 0.5), (h6 - 0.5) * 0.6, (h3 - 0.5)) * (0.075 * isClusterKnot);
+        // Spherical Gaussian cluster scatter for H-II knots (eliminates boxy/diamond clumps from oblique angles)
+        float kRad = pow((h2 + h3) * 0.5, 1.65) * 0.088 * isClusterKnot;
+        float kTheta = fract(h4 * 3.71 + h6 * 1.13) * 6.2831853;
+        float kPhi = acos(clamp(h6 * 2.0 - 1.0, -1.0, 1.0));
+        vec3 knotScatter = vec3(
+          sin(kPhi) * cos(kTheta),
+          cos(kPhi) * 0.68,
+          sin(kPhi) * sin(kTheta)
+        ) * kRad;
         vec3 galLocal = vec3(
           cos(galAng) * galR,
           diskThick - uGravity * 0.024,
@@ -3289,10 +3297,14 @@
         float orbitVis = (0.40 + reflexEnergy * 0.56 + uReverbTail * 0.10) * orbitRingGlow;
 
         float modeVis = pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z;
-        float foreTrans = mix(1.0, mix(0.62 + uClimax * 0.16, 0.92, uCompMode), isFore);
+        float foreTrans = mix(1.0, mix(0.64 + uClimax * 0.16, 0.92, uCompMode), isFore);
+        // Option B: 3D Front/Back depth occlusion gradient (particles wrapping behind the album soften cleanly)
+        float depthOcc = mix(0.72, 1.14, smoothstep(-0.45, 0.42, pos.z));
+        // Option C: Soft stardust blend wrapping the core bulge smoothly into the album silhouette
+        float coreJoin = 1.0 + isCoreBulge * exp(-rNorm * 2.4) * 0.34 * uModeW.x;
         layerSparkAdd = (pulseWaveEnv * 0.52 + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
           + (uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
-        flowAlphaMul = clamp(mirrorClean * compactMargin * modeVis * foreTrans * (0.78 + 0.22 * breathe) * (1.0 - vBokeh * 0.22), 0.0, 1.32);
+        flowAlphaMul = clamp(mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.78 + 0.22 * breathe) * (1.0 - vBokeh * 0.22), 0.0, 1.34);
       } else {
         if (uPassMode > 1.5) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -3367,7 +3379,8 @@
       float chromaSizeBoost = mix(1.0, 1.08 + isFlash * 0.14 + edge * 0.08, isChroma);
       float sparkSizeBoost = 1.0 + vSpark * (0.48 + isChroma * 0.22);
       // Ultra-fine sand-grain sizing for spatial wind strata: sharpens density & keeps 240K at 60fps
-      float spatialSizeScale = isSpatial > 0.5 ? (0.54 + 0.24 * fract(seed * 73.1) + step(0.92, fract(seed * 91.73)) * 0.32 + vBokeh * 1.40) : 0.90;
+      float depthSizeMul = mix(0.88, 1.12, smoothstep(-0.45, 0.42, pos.z));
+      float spatialSizeScale = isSpatial > 0.5 ? ((0.54 + 0.24 * fract(seed * 73.1) + step(0.92, fract(seed * 91.73)) * 0.32) * depthSizeMul + vBokeh * 1.38) : 0.90;
       float ptSize = baseSize * spatialSizeScale * (0.84 + 0.15 * invZ) * (1.0 + isFlash * (uBass * 0.22 + glint * 0.36 + vocalBreath * 0.16)) * chromaSizeBoost * sparkSizeBoost;
       float maxPt = isSpatial > 0.5
         ? mix(mix(2.05, 2.95, step(0.35, vSpark)), 5.8, vBokeh)
@@ -3376,9 +3389,13 @@
 
       vec3 baseMineral = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
       if (isSpatial > 0.5) {
+        // Option A: Subtle astronomical color-temperature gradient (warm golden core bulge -> crisp cool blue-silver outer arms)
+        float radFromCore = clamp((length(pos.xy - vec2(0.0, 0.08)) - 0.24) / 0.72, 0.0, 1.0);
+        vec3 galSpecTint = mix(vec3(1.14, 1.01, 0.84), vec3(0.86, 0.96, 1.15), radFromCore);
         vec3 tempTint = mix(vec3(1.10, 0.94, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
+        vec3 astroTint = mix(tempTint, tempTint * galSpecTint, 0.68 * (uModeW.x + uModeW.y * 0.55));
         vec3 compTint = mix(uCompColor * (0.78 + colData.a * 0.42), vec3(1.0), vSpark * 0.28);
-        vColor = mix(baseMineral, compTint, uCompMode * 0.90) * tempTint;
+        vColor = mix(baseMineral, compTint, uCompMode * 0.90) * astroTint;
       } else {
         vColor = baseMineral;
       }
@@ -3439,11 +3456,21 @@
       }
 
       if (vSpark > 0.20) {
-        float starH = smoothstep(0.085, 0.0, abs(rp.y)) * smoothstep(0.48, 0.02, abs(rp.x));
-        float starV = smoothstep(0.085, 0.0, abs(rp.x)) * smoothstep(0.48, 0.02, abs(rp.y));
-        float starCore = smoothstep(0.26, 0.01, length(p));
-        float starShape = max(max(starH, starV) * 0.88, starCore);
-        shape = max(shape, starShape * clamp(vSpark, 0.0, 1.0));
+        float dStar = length(p);
+        if (vFlow > 0.5) {
+          // Pure circular dual-Gaussian Airy disk (zero diamond/cross-spike corners on bright stars!)
+          float airyCore = exp(-dStar * dStar * 42.0);
+          float airyHalo = exp(-dStar * dStar * 9.5) * smoothstep(0.50, 0.20, dStar);
+          float airyStar = clamp(airyCore * 0.95 + airyHalo * 0.52, 0.0, 1.0);
+          shape = max(shape, airyStar * clamp(vSpark, 0.0, 1.0));
+        } else {
+          // Specimen core facets retain crisp subtle highlight glints
+          float starH = smoothstep(0.085, 0.0, abs(rp.y)) * smoothstep(0.48, 0.02, abs(rp.x));
+          float starV = smoothstep(0.085, 0.0, abs(rp.x)) * smoothstep(0.48, 0.02, abs(rp.y));
+          float starCore = smoothstep(0.26, 0.01, dStar);
+          float starShape = max(max(starH, starV) * 0.88, starCore);
+          shape = max(shape, starShape * clamp(vSpark, 0.0, 1.0));
+        }
       }
       if (shape <= 0.01) discard;
       float coreHot = smoothstep(0.24, 0.02, length(p));
