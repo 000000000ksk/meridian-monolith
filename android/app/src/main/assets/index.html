@@ -547,14 +547,14 @@
   .mini-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
   }
 
   .circle-btn {
     position: relative;
-    width: 34px;
-    height: 34px;
+    width: 31px;
+    height: 31px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -571,8 +571,8 @@
   .circle-btn:active { transform: scale(0.92); background: var(--glass-press); }
 
   .circle-btn.play-primary {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     color: #ffffff;
     background: radial-gradient(ellipse 75% 58% at 32% 18%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.065) 58%, rgba(255, 255, 255, 0.025) 100%);
     box-shadow:
@@ -722,10 +722,10 @@
     </div>
 
     <div class="mini-actions">
-      <button id="btn-next" class="circle-btn" type="button" aria-label="Next Track">
+      <button id="btn-prev" class="circle-btn" type="button" aria-label="Previous Track">
         <svg viewBox="0 0 18 18" aria-hidden="true">
-          <polygon class="fill-icon" points="4.6,4.8 11.4,9 4.6,13.2"/>
-          <rect class="fill-icon" x="12.2" y="4.8" width="1.7" height="8.4" rx="0.6"/>
+          <rect class="fill-icon" x="4.1" y="4.8" width="1.7" height="8.4" rx="0.6"/>
+          <polygon class="fill-icon" points="13.4,4.8 6.6,9 13.4,13.2"/>
         </svg>
       </button>
 
@@ -736,6 +736,13 @@
         <svg id="ico-pause" viewBox="0 0 18 18" aria-hidden="true" style="display:none;">
           <rect class="fill-icon" x="5.5" y="4.2" width="2.2" height="9.6" rx="0.8"/>
           <rect class="fill-icon" x="10.3" y="4.2" width="2.2" height="9.6" rx="0.8"/>
+        </svg>
+      </button>
+
+      <button id="btn-next" class="circle-btn" type="button" aria-label="Next Track">
+        <svg viewBox="0 0 18 18" aria-hidden="true">
+          <polygon class="fill-icon" points="4.6,4.8 11.4,9 4.6,13.2"/>
+          <rect class="fill-icon" x="12.2" y="4.8" width="1.7" height="8.4" rx="0.6"/>
         </svg>
       </button>
 
@@ -832,6 +839,7 @@
   const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
   const tierText = document.getElementById('tier-text');
+  const btnPrev = document.getElementById('btn-prev');
   const btnNext = document.getElementById('btn-next');
   const btnPlay = document.getElementById('btn-play');
   const icoPlay = document.getElementById('ico-play');
@@ -854,6 +862,7 @@
 
   let toastTimer = null;
   function showToast(msg) {
+    if (!state.playerVisible) return;
     toastEl.textContent = msg;
     toastEl.classList.add('is-visible');
     if (toastTimer) clearTimeout(toastTimer);
@@ -979,7 +988,7 @@
     avgEnergy: 0.12, prevMT: 0, relPeak: 0, shock: -1.0, shockCooldown: 0, flowTime: 0,
     onsetTimes: [], lastPeakSec: -10, lastStrikeSec: -10, strikeRate: 1.0,
     estBpm: 112.0, bpmConf: 0.0, beatPhase: 0.0, beatIndex: 0, beatPulse: 0.0, barAccent: 0.0,
-    shortEnergy: 0.10, longEnergy: 0.14, valleyEnergy: 0.14, climaxActive: false, climax: 0.0
+    shortEnergy: 0.10, longEnergy: 0.14, valleyEnergy: 0.14, climaxActive: false, climax: 0.0, pitch: 0.50
   };
 
   function ensureAudioContext() {
@@ -1072,7 +1081,7 @@
   }
 
   function updateAudioMetrics(dt) {
-    let nBass = 0, nMid = 0, nTreble = 0, rawOnset = 0;
+    let nBass = 0, nMid = 0, nTreble = 0, rawOnset = 0, rawPitch = 0.50;
     let hasSignal = false;
     const sens = 0.35 + state.sen * 1.45;
 
@@ -1082,6 +1091,9 @@
       nMid = Math.min(1.0, (nf.mid || 0) * (0.65 + state.sen * 0.70));
       nTreble = Math.min(1.0, (nf.treble || 0) * (0.65 + state.sen * 0.70));
       rawOnset = Math.min(1.0, (nf.onset || 0) * (0.75 + state.sen * 0.55));
+      rawPitch = typeof nf.pitch === 'number'
+        ? Math.max(0.0, Math.min(1.0, nf.pitch))
+        : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
       hasSignal = (nBass + nMid + nTreble + rawOnset) > 0.008;
     } else if (analyser && fftBuf && (state.isPlaying || state.micActive)) {
       analyser.getByteFrequencyData(fftBuf);
@@ -1107,8 +1119,24 @@
       audioMetrics.bassAvg = audioMetrics.bassAvg * 0.90 + nBass * 0.10;
       const delta = nBass - audioMetrics.bassAvg;
       if (delta > 0.15) rawOnset = Math.min(1.0, delta * 2.6);
+
+      // Web Audio log spectral centroid (matches Android native pitch)
+      let wLog = 0, wE = 0;
+      const pEnd = Math.min(maxBin, Math.floor(8000 / binHz));
+      for (let i = 1; i <= pEnd; i++) {
+        const m = fftBuf[i] / 255;
+        const e = m * m;
+        wLog += Math.log(Math.max(40, i * binHz)) * e;
+        wE += e;
+      }
+      if (wE > 1e-5) {
+        rawPitch = Math.max(0, Math.min(1, (wLog / wE - Math.log(80)) / (Math.log(5400) - Math.log(80))));
+      }
       hasSignal = true;
     }
+
+    const pitchTarget = hasSignal ? rawPitch : 0.50;
+    audioMetrics.pitch += (pitchTarget - audioMetrics.pitch) * Math.min(1.0, dt * 6.5);
 
     const mode = state.motionMode; // 0: PULSE, 1: ORBIT, 2: STILL
 
@@ -1645,6 +1673,7 @@
       let nr = aR / aW, ng = aG / aW, nb = aB / aW;
       const mx = Math.max(nr, ng, nb, 0.001);
       state.auraColor = [nr / mx, ng / mx, nb / mx];
+      applyChromaAccentVars();
     }
 
     state.bgColor = [bgR, bgG, bgB];
@@ -1767,6 +1796,7 @@
     uniform float uDyn;
     uniform float uClimax;
     uniform vec3 uAuraColor;
+    uniform float uPitch;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -1849,7 +1879,8 @@
       if (uvP.x < 0.0 || uvP.x > 1.0 || uvP.y < 0.0 || uvP.y > 1.0) return vec4(0.0);
 
       // Subtle prism dispersion along tilt
-      vec2 disp = (tiltShift * 0.04 + vec2(0.0011, 0.0006)) * (1.0 + uOnset * 1.2);
+      float chromaDispScale = (uPreset >= 2.5) ? (0.42 + uClimax * 0.68) : 1.0;
+      vec2 disp = (tiltShift * 0.04 + vec2(0.0011, 0.0006)) * (1.0 + uOnset * 1.1) * chromaDispScale;
       vec4 texC = texture2D(uTex, uvP);
       vec3 rgb = vec3(
         texture2D(uTex, clamp(uvP + disp, 0.0, 1.0)).r,
@@ -1929,7 +1960,8 @@
       float softFrameFade = 1.0 - smoothstep(0.02, 0.16, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
 
       vec3 graded = gradeGem(texC.rgb, luma, p, 0.0, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
-      float reflGain = uPreset >= 2.5 ? 0.52 : 0.42;
+      float lowPitchBoost = 1.0 + max(0.0, 0.55 - uPitch) * 0.55;
+      float reflGain = (uPreset >= 2.5 ? 0.52 : 0.42) * lowPitchBoost;
       float alpha = darkMask * bgMask * softFrameFade * (0.34 + luma * 0.34) * (0.48 + uLum * 0.62) * reflGain;
       return vec4(graded * alpha, alpha);
     }
@@ -2008,6 +2040,7 @@
     uniform float uDyn;
     uniform float uBeat;
     uniform float uBar;
+    uniform float uPitch;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2099,10 +2132,13 @@
 
       if (isFlow > 0.5) {
         float life = fract(uFlowTime * (0.48 + fract(seed * 19.31) * 0.52) + fract(seed * 7.13));
-        vec2 dir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.06);
+        vec2 rawDir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.06);
+        // Pitch Elevation: soaring highs lift particle streams skyward; deep bass grounds them downward
+        float pitchShift = (uPitch - 0.48) * 0.85;
+        vec2 dir = normalize(rawDir + vec2(0.0, pitchShift));
         // Spawn from the outer silhouette/perimeter so faces & artwork center stay crystal-clear
         float rimRad = 0.64 + 0.22 * fract(seed * 13.7);
-        vec2 originXY = mix(dir * rimRad, pos.xy, 0.26);
+        vec2 originXY = mix(rawDir * rimRad, pos.xy, 0.26);
         vec2 moveDir = dir;
 
         if (uMotion < 0.5) {
@@ -2224,7 +2260,8 @@
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
       float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
       float sparkAlphaAdd = vSpark * (0.48 + isChroma * 0.24);
-      float flowBoost = isFlow > 0.5 ? (1.52 + uBar * 0.36 + uBeat * 0.18) : 1.0;
+      float pitchLumBias = clamp(1.0 + (uPitch - 0.48) * pos.y * 0.62, 0.72, 1.32);
+      float flowBoost = (isFlow > 0.5 ? (1.52 + uBar * 0.36 + uBeat * 0.18) : 1.0) * pitchLumBias;
       vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85 + pShock * 0.65), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vLayer = layer;
       vSeed = seed;
@@ -2350,7 +2387,8 @@
       uShock: gl.getUniformLocation(reliefProg, 'uShock'),
       uDyn: gl.getUniformLocation(reliefProg, 'uDyn'),
       uClimax: gl.getUniformLocation(reliefProg, 'uClimax'),
-      uAuraColor: gl.getUniformLocation(reliefProg, 'uAuraColor')
+      uAuraColor: gl.getUniformLocation(reliefProg, 'uAuraColor'),
+      uPitch: gl.getUniformLocation(reliefProg, 'uPitch')
     };
 
     pLocs = {
@@ -2379,7 +2417,8 @@
       uFlowTime: gl.getUniformLocation(pointProg, 'uFlowTime'),
       uDyn: gl.getUniformLocation(pointProg, 'uDyn'),
       uBeat: gl.getUniformLocation(pointProg, 'uBeat'),
-      uBar: gl.getUniformLocation(pointProg, 'uBar')
+      uBar: gl.getUniformLocation(pointProg, 'uBar'),
+      uPitch: gl.getUniformLocation(pointProg, 'uPitch')
     };
 
     quadVbo = gl.createBuffer();
@@ -2470,10 +2509,11 @@
       state.targetRotX *= Math.pow(0.28, dt);
       state.targetRotY *= Math.pow(0.28, dt);
     }
-    // Autonomous Cinematic Micro-Drift (±2.5°-3.8° gentle 3D breathing synced to music)
+    // Autonomous Cinematic Micro-Drift (±2.5°-3.8° gentle 3D breathing + subtle Pitch Elevation tilt)
     const driftAmp = (state.motionMode === 2 ? 0.022 : 0.052) * (0.65 + audioMetrics.climax * 0.65 + audioMetrics.mid * 0.25);
+    const pitchTilt = -(audioMetrics.pitch - 0.50) * (state.motionMode === 2 ? 0.032 : 0.058);
     const driftY = Math.sin(elapsedSec * 0.42 + audioMetrics.flowTime * 0.35) * driftAmp;
-    const driftX = Math.cos(elapsedSec * 0.31 + audioMetrics.flowTime * 0.22) * driftAmp * 0.58;
+    const driftX = Math.cos(elapsedSec * 0.31 + audioMetrics.flowTime * 0.22) * driftAmp * 0.58 + pitchTilt;
 
     const damp = 1.0 - Math.exp(-8.5 * dt);
     state.rotX += (state.targetRotX + state.gyroX + (state.isDraggingCanvas ? 0 : driftX) - state.rotX) * damp;
@@ -2508,6 +2548,7 @@
     gl.uniform1f(rLocs.uDyn, audioMetrics.relPeak);
     gl.uniform1f(rLocs.uClimax, audioMetrics.climax);
     gl.uniform3f(rLocs.uAuraColor, state.auraColor[0], state.auraColor[1], state.auraColor[2]);
+    gl.uniform1f(rLocs.uPitch, audioMetrics.pitch);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -2541,6 +2582,7 @@
       gl.uniform1f(pLocs.uDyn, audioMetrics.relPeak);
       gl.uniform1f(pLocs.uBeat, audioMetrics.beatPulse);
       gl.uniform1f(pLocs.uBar, audioMetrics.barAccent);
+      gl.uniform1f(pLocs.uPitch, audioMetrics.pitch);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -2552,8 +2594,55 @@
   /* =========================================================================
    * 8. UI Sync, Sheet Toggle & Circular atan2 Jog Dial
    * ========================================================================= */
+  function applyChromaAccentVars() {
+    const s = document.body.style;
+    if (state.preset === 3 && state.auraColor) {
+      // Lift artwork dominant hue for crisp dark-glass legibility
+      const [ar, ag, ab] = state.auraColor;
+      const r = Math.round(Math.min(255, (ar * 0.85 + 0.15) * 255));
+      const g = Math.round(Math.min(255, (ag * 0.85 + 0.15) * 255));
+      const b = Math.round(Math.min(255, (ab * 0.85 + 0.15) * 255));
+      const br = Math.round(r * 0.28 + 255 * 0.72);
+      const bg = Math.round(g * 0.28 + 255 * 0.72);
+      const bb = Math.round(b * 0.28 + 255 * 0.72);
+      s.setProperty('--accent', `rgb(${r}, ${g}, ${b})`);
+      s.setProperty('--accent-bright', `rgb(${br}, ${bg}, ${bb})`);
+      s.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.36)`);
+      s.setProperty('--caustic', `rgba(${r}, ${g}, ${b}, 0.18)`);
+    } else {
+      s.removeProperty('--accent');
+      s.removeProperty('--accent-bright');
+      s.removeProperty('--accent-soft');
+      s.removeProperty('--caustic');
+    }
+  }
+
+  let autoHideTimer = null;
+  function scheduleUiAutoHide() {
+    if (autoHideTimer) clearTimeout(autoHideTimer);
+    if (!state.playerVisible || state.sheetOpen || state.isDraggingDial) return;
+    autoHideTimer = setTimeout(() => {
+      if (state.playerVisible && !state.sheetOpen && !state.isDraggingDial) {
+        setPlayerVisibility(false);
+      }
+    }, 6000);
+  }
+
+  function setPlayerVisibility(visible) {
+    state.playerVisible = visible;
+    playerAnchor.classList.toggle('is-hidden', !visible);
+    if (!visible) {
+      setSheetOpen(false);
+      toastEl.classList.remove('is-visible');
+      if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; }
+    } else {
+      scheduleUiAutoHide();
+    }
+  }
+
   function syncUIState() {
     document.body.setAttribute('data-preset', String(state.preset));
+    applyChromaAccentVars();
     tierText.textContent = (TIERS[state.tierIdx] / 1000) + 'K';
     motionText.textContent = MOTION_MODES[state.motionMode];
     btnBgCut.classList.toggle('is-active', state.bgCut);
@@ -2580,12 +2669,11 @@
     state.sheetOpen = open;
     controlSheet.classList.toggle('is-open', open);
     btnSheet.classList.toggle('is-active', open);
+    scheduleUiAutoHide();
   }
 
   function togglePlayerVisibility() {
-    state.playerVisible = !state.playerVisible;
-    playerAnchor.classList.toggle('is-hidden', !state.playerVisible);
-    if (!state.playerVisible) setSheetOpen(false);
+    setPlayerVisibility(!state.playerVisible);
   }
 
   let dialCx = 0, dialCy = 0, dialLastAngle = 0, dialHasAngle = false, lastDetent = -1;
@@ -2824,8 +2912,14 @@
         showToast('Linked · ' + sourceName);
       }
     },
-    setFft(bass, mid, treble, onset) {
-      state.nativeFftOverride = { bass: bass || 0, mid: mid || 0, treble: treble || 0, onset: onset || 0 };
+    setFft(bass, mid, treble, onset, pitch) {
+      state.nativeFftOverride = {
+        bass: bass || 0,
+        mid: mid || 0,
+        treble: treble || 0,
+        onset: onset || 0,
+        pitch: typeof pitch === 'number' ? pitch : undefined
+      };
     },
     clearNativeFft() { state.nativeFftOverride = null; }
   };
@@ -2866,11 +2960,13 @@
       showToast('Native App Only');
     }
   }
+  btnPrev.addEventListener('click', triggerSkipPrev);
   btnNext.addEventListener('click', triggerSkipNext);
 
-  // Mini-player horizontal swipe: swipe left = Next Track, swipe right = Prev Track
+  // Mini-player gestures: swipe left = Next Track, swipe right = Prev Track, swipe down = Hide UI bar
   let mpStartX = 0, mpStartY = 0, mpSwiping = false;
   miniPlayer.addEventListener('pointerdown', (e) => {
+    scheduleUiAutoHide();
     if (e.target.closest('button')) return;
     mpStartX = e.clientX; mpStartY = e.clientY; mpSwiping = true;
   });
@@ -2878,7 +2974,10 @@
     if (!mpSwiping) return;
     mpSwiping = false;
     const dx = e.clientX - mpStartX, dy = e.clientY - mpStartY;
-    if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+    if (dy > 34 && dy > Math.abs(dx) * 1.4) {
+      haptic(6);
+      setPlayerVisibility(false);
+    } else if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6) {
       if (dx < 0) triggerSkipNext();
       else triggerSkipPrev();
     }
@@ -2927,7 +3026,7 @@
     modeBtns[m].addEventListener('click', () => { haptic(6); state.activeMode = m; syncUIState(); });
   });
 
-  playerAnchor.addEventListener('pointerdown', (e) => e.stopPropagation());
+  playerAnchor.addEventListener('pointerdown', (e) => { e.stopPropagation(); scheduleUiAutoHide(); });
 
   /* =========================================================================
    * 11. Resize, Visibility & Context Recovery
@@ -2970,6 +3069,7 @@
     uploadReliefTexture(buildProceduralCrystalCanvas());
     startProgressiveProceduralCrystal(TIERS[state.tierIdx], 16000);
     startLoop();
+    scheduleUiAutoHide();
 
     setTimeout(async () => {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

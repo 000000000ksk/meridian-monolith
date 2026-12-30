@@ -2,11 +2,12 @@ package com.meridian.monolith
 
 import android.media.audiofx.Visualizer
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 
 class AudioVisualizerBridge(
-    private val onBands: (bass: Float, mid: Float, treble: Float, onset: Float) -> Unit
+    private val onBands: (bass: Float, mid: Float, treble: Float, onset: Float, pitch: Float) -> Unit
 ) {
     private var visualizer: Visualizer? = null
     private var peakBass = 0.22f
@@ -96,7 +97,25 @@ class AudioVisualizerBridge(
         if ((!isSharpHit && elapsed < 40L) || (isSharpHit && elapsed < 16L)) return
         lastEmitMs = now
 
-        onBands(nBass, nMid, nTreble, onset)
+        // Real-time Log Spectral Centroid (0.0 = deep bass, 0.5 = vocal mid, 1.0 = soaring highs)
+        var wLogSum = 0.0
+        var wSum = 0.0
+        val pEnd = min(bins - 1, (8000.0 / binHz).toInt())
+        for (i in 1..pEnd) {
+            val re = fft[i * 2].toDouble()
+            val im = fft[i * 2 + 1].toDouble()
+            val mag = hypot(re, im) / 128.0
+            val e = mag * mag
+            val hz = max(40.0, i * binHz)
+            wLogSum += ln(hz) * e
+            wSum += e
+        }
+        val pitch = if (wSum > 1e-5) {
+            val logC = wLogSum / wSum
+            ((logC - ln(80.0)) / (ln(5400.0) - ln(80.0))).toFloat().coerceIn(0f, 1f)
+        } else 0.5f
+
+        onBands(nBass, nMid, nTreble, onset, pitch)
     }
 
     fun stop() {
