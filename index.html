@@ -1886,18 +1886,21 @@
       audioMetrics.impactZoom = audioMetrics.zoomSpring;
     }
 
-    // Physical Acoustic Pressure Wavefront (propagates smoothly through 3D fluid space & mirror floor)
+    // Phase 3.27: Pure Arm/Ring Energy Pulse (strictly sound-gated, zero silent firing, no fixed minimum floor)
     audioMetrics.waveCooldown = Math.max(0.0, audioMetrics.waveCooldown - dt);
-    const waveTrig = Math.max(rawKickHit, rawOnset * (nBass > 0.25 ? 0.9 : 0.4), rawPluck * 0.65);
-    if (hasSignal && waveTrig > 0.32 && audioMetrics.waveCooldown <= 0.0) {
+    const waveTrig = Math.max(rawKickHit, rawOnset * (nBass > 0.32 ? 0.85 : 0.35), rawPluck * 0.55);
+    const soundOpen = hasSignal && audioMetrics.quietGate > 0.25;
+    if (soundOpen && waveTrig > 0.42 && audioMetrics.waveCooldown <= 0.0) {
       audioMetrics.wavePhase = 0.0;
-      audioMetrics.waveAmp = Math.min(1.0, 0.45 + waveTrig * 0.65);
-      audioMetrics.waveCooldown = 0.28;
+      // Proportional intensity with ZERO fixed floor (soft hits = whisper, strong kicks = full sweep)
+      audioMetrics.waveAmp = Math.min(1.0, (waveTrig - 0.32) * 1.35);
+      audioMetrics.waveCooldown = 0.36 + (1.0 - Math.min(1.0, waveTrig)) * 0.24;
     }
     if (audioMetrics.wavePhase >= 0.0) {
-      audioMetrics.wavePhase += dt * (0.95 + audioMetrics.climax * 0.35);
-      audioMetrics.waveAmp *= Math.exp(-dt * 1.45);
-      if (audioMetrics.wavePhase > 1.35) {
+      audioMetrics.wavePhase += dt * (0.85 + audioMetrics.climax * 0.32 + audioMetrics.tempoNorm * 0.18);
+      // Fast natural fade if sound stops or goes quiet
+      audioMetrics.waveAmp *= Math.exp(-dt * (soundOpen ? 1.75 : 4.8));
+      if (audioMetrics.wavePhase > 1.30 || audioMetrics.waveAmp < 0.015) {
         audioMetrics.wavePhase = -1.0;
         audioMetrics.waveAmp = 0.0;
       }
@@ -2904,9 +2907,8 @@
         float drumDist = abs(p.x - uDrumPan * 0.72);
         float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
         float silkRipple = sin(dist * 42.0 - uTime * 0.85) * 0.0016 * uSilk;
-        float pressureRing = (uWavePhase >= 0.0) ? sin((dist * 2.4 - uWavePhase * 1.8) * 14.0) * exp(-pow((dist * 1.8 - uWavePhase) / 0.35, 2.0)) * uWaveAmp * 0.009 : 0.0;
         float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + pressureRing + hazeRipple;
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
@@ -2922,13 +2924,11 @@
       vec3 tempTint = mix(vec3(1.10, 0.95, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
       spaceHue *= tempTint;
 
-      // Subsurface acoustic light wave + Kick flare sweeping across the monolith (album keeps original hue even in COMP)
+      // Phase 3.27: ZERO center circular pulse/waveLight on the album — crisp unadulterated jacket artwork
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
-      float radialP = length(p - vec2(0.0, 0.08));
-      float waveLight = (uWavePhase >= 0.0) ? exp(-pow((radialP - uWavePhase * 1.15) / 0.28, 2.0)) * uWaveAmp * 0.26 * eyeCare : 0.0;
-      float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + waveLight + uKickFlare * 0.14 * eyeCare;
+      float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + uKickFlare * 0.10 * eyeCare;
       mainCol.rgb *= stageGain;
-      reflCol.rgb *= mix(0.76, 0.76 + 0.38 * eyeCare, uStageLight) + waveLight * 1.15 + uKickFlare * 0.24;
+      reflCol.rgb *= mix(0.76, 0.76 + 0.38 * eyeCare, uStageLight) + uKickFlare * 0.20;
 
       // Phase 3.21: ZERO shader fog/smudge — pure #030304 OLED jet-black void (only specimen + obsidian mirror + crisp stardust)
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
@@ -3288,12 +3288,15 @@
         float layerWeight = isCoreBulge * 0.92 + isPrimaryArm * 1.0 + isSpurArm * (0.64 + uSnare * 0.34) + isClusterKnot * (1.12 + uPluck * 0.45 + tGuitar * 0.32);
         float dustLaneFloor = 0.34 - uClimax * 0.07;
         float starHighlight = isBrightStar * (0.28 + uSnare * 0.40 + tPiano * 0.24);
-        float pulseGalGlow = (dustLaneFloor + armSpine * (0.58 + uClimax * 0.42 + uBarAccent * 0.22) + pulseWaveEnv * (0.82 + tPiano * 0.30) + uKickFlare * 0.36 + starHighlight) * layerWeight;
+        // Phase 3.27: Energy flows strictly along the spiral arms (never a circular ring radiating from album center)
+        float armFlowEnv = pulseWaveEnv * (0.22 + 0.78 * armSpine) * (1.0 - isCoreBulge * 0.65);
+        float pulseGalGlow = (dustLaneFloor + armSpine * (0.58 + uClimax * 0.42 + uBarAccent * 0.22) + armFlowEnv * (0.95 + tPiano * 0.30) + uKickFlare * 0.32 * armSpine + starHighlight) * layerWeight;
         float pulseVis = (0.38 + reflexEnergy * 0.58 + uReverbTail * 0.12) * pulseGalGlow;
 
-        // - ORBIT inner main ring + outer companion ring (Snare & BarAccent accents)
+        // - ORBIT inner main ring + outer companion ring with circumferential sweeping arc glow on beats
         float ringSpine = exp(-pow(gRing * (1.75 + uBarAccent * 0.30), 2.0));
-        float orbitRingGlow = mix(0.68, 0.46 + uSnare * 0.32, isOuterRing) + ringSpine * (0.46 + uBarAccent * 0.18) + uClimax * 0.28 + uPluck * 0.18 * isBrightStar;
+        float arcSweepAng = (uWavePhase >= 0.0) ? exp(-pow(sin((ringAng - uWavePhase * 6.2831853 * 0.5) * 0.5) * 3.2, 2.0)) * uWaveAmp : 0.0;
+        float orbitRingGlow = mix(0.68, 0.46 + uSnare * 0.32, isOuterRing) + ringSpine * (0.46 + uBarAccent * 0.18 + arcSweepAng * 0.62) + uClimax * 0.28 + uPluck * 0.18 * isBrightStar;
         float orbitVis = (0.40 + reflexEnergy * 0.56 + uReverbTail * 0.10) * orbitRingGlow;
 
         float modeVis = pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z;
@@ -3302,8 +3305,8 @@
         float depthOcc = mix(0.72, 1.14, smoothstep(-0.45, 0.42, pos.z));
         // Option C: Soft stardust blend wrapping the core bulge smoothly into the album silhouette
         float coreJoin = 1.0 + isCoreBulge * exp(-rNorm * 2.4) * 0.34 * uModeW.x;
-        layerSparkAdd = (pulseWaveEnv * 0.52 + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
-          + (uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
+        layerSparkAdd = (armFlowEnv * 0.55 + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
+          + (arcSweepAng * 0.38 * ringSpine + uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
         flowAlphaMul = clamp(mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.78 + 0.22 * breathe) * (1.0 - vBokeh * 0.22), 0.0, 1.34);
       } else {
         if (uPassMode > 1.5) {
