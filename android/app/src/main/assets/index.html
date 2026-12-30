@@ -1775,21 +1775,8 @@
     const onsetDecay = mode === 2 ? Math.max(0.86, 0.945 - (stillRelScale - 0.6) * 0.04) : (mode === 1 ? 0.89 : 0.83);
     audioMetrics.onset = Math.max(audioMetrics.onset * onsetDecay, effOnset);
 
-    // Expanding center-out shockwave / piano ripple phase (speed also scales naturally with track tempo)
-    audioMetrics.shockCooldown = Math.max(0, audioMetrics.shockCooldown - dt);
-    const triggerThresh = mode === 2 ? 0.28 : (mode === 1 ? 0.46 : 0.34);
-    const triggerVal = mode === 2 ? mtStrike : Math.max(rawOnset, audioMetrics.relPeak);
-    if (hasSignal && triggerVal > triggerThresh && audioMetrics.shockCooldown <= 0) {
-      audioMetrics.shock = 0.0;
-      const beatSec = 60.0 / Math.max(66.0, audioMetrics.estBpm);
-      audioMetrics.shockCooldown = mode === 0 ? Math.max(0.22, beatSec * 0.48) : (mode === 1 ? Math.max(0.45, beatSec * 0.95) : 0.38);
-    }
-    if (audioMetrics.shock >= 0.0) {
-      const tempoRatio = Math.max(0.70, Math.min(1.45, audioMetrics.estBpm / 112.0));
-      const shockSpeed = (mode === 0 ? 1.50 : (mode === 1 ? 0.82 : 0.68 * stillRelScale)) * (mode === 2 ? 1.0 : tempoRatio);
-      audioMetrics.shock += dt * shockSpeed;
-      if (audioMetrics.shock > 1.0) audioMetrics.shock = -1.0;
-    }
+    // Phase 3.28: Permanently disabled legacy center-out shockRing on album cover
+    audioMetrics.shock = -1.0;
 
     // Phase 3.9: 3-Layer Spatial Soundstage (Hybrid Real L/R Stereo on Web / Virtual Soundstage on Android)
     const sharpDrum = hasSignal && (rawOnset > 0.25 || (mtStrike > 0.42 && nBass > 0.32));
@@ -2822,21 +2809,17 @@
       float diag = dot(p, vec2(0.58, 0.81)) * 0.22 + 0.22;
       float transMask = uTransition > 0.99 ? 1.0 : smoothstep(0.38 + diag, 0.82 + diag, uTransition);
 
-      float rad = length(p);
-      float ringW = uMotion > 1.5 ? 0.14 : 0.095;
-      float shockRing = (uShock >= 0.0) ? exp(-pow((rad - uShock * 1.15) / ringW, 2.0)) * (1.0 - uShock) : 0.0;
-
+      // Phase 3.28: ZERO legacy center-out shockRing on album artwork
       vec3 norm = normalize(vec3(-grad * 5.0, 0.66));
       vec3 lDir = normalize(vec3(0.45 - uRot.y * 1.6, 0.55 + uRot.x * 1.6, 0.72));
       float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25)
-        + (uOnset + uPluck * 0.72) * edge * (uMotion > 1.5 ? 0.34 : 0.48)
-        + shockRing * (0.25 + edge * 0.95) * (uMotion > 1.5 ? 0.48 : 0.85);
+        + (uOnset + uPluck * 0.72) * edge * (uMotion > 1.5 ? 0.30 : 0.44);
 
       vec3 graded = gradeGem(rgb, luma, p, edge, glint);
       // Vocal/mid-range inner breathing glow & quiet-to-loud dynamic contrast
       float vocalGlow = uMotion < 0.5
         ? (0.92 + uMid * 0.22 + uDyn * 0.16)
-        : (uMotion < 1.5 ? (0.88 + uMid * 0.30 + uDyn * 0.20) : (0.90 + uMid * 0.24 + shockRing * 0.22));
+        : (uMotion < 1.5 ? (0.88 + uMid * 0.30 + uDyn * 0.20) : (0.90 + uMid * 0.20));
       graded *= vocalGlow;
       float stria = 0.988 + 0.012 * sin(uvP.y * 240.0 + uvP.x * 16.0);
       graded *= stria;
@@ -4592,7 +4575,6 @@
   btnMotion.addEventListener('click', () => {
     haptic(6);
     state.motionMode = (state.motionMode + 1) % MOTION_MODES.length;
-    audioMetrics.shock = 0.0;
     syncUIState();
     savePrefsToIDB();
     showToast('Mode · ' + MOTION_MODES[state.motionMode]);
