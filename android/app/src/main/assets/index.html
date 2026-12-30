@@ -229,27 +229,27 @@
   .sheet-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
   }
 
   .pill-btn {
     flex: 1;
-    height: 34px;
-    padding: 0 9px;
+    height: 33px;
+    padding: 0 5px;
     border: 0;
-    border-radius: 11px;
+    border-radius: 10px;
     cursor: pointer;
     background: linear-gradient(150deg, rgba(255, 255, 255, 0.065) 0%, var(--glass-fill) 55%, rgba(255, 255, 255, 0.015) 100%);
     color: var(--text-glass);
     font-family: var(--font-tech);
-    font-size: 10.5px;
+    font-size: 9.2px;
     font-weight: 400;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.08em;
     white-space: nowrap;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 3px;
     text-shadow: 0 0 8px rgba(0, 0, 0, 0.45);
     box-shadow:
       inset 0.75px 0.75px 0 rgba(255, 255, 255, 0.34),
@@ -648,6 +648,9 @@
       <button id="btn-bgcut" class="pill-btn is-active" type="button" aria-label="Background Cut">
         <span>BG CUT</span>
       </button>
+      <button id="btn-motion" class="pill-btn is-active" type="button" aria-label="Acoustic Motion Mode">
+        <span id="motion-text">PULSE</span>
+      </button>
       <button id="btn-tier" class="pill-btn" type="button" aria-label="Particle Count">
         <span id="tier-text">120K</span>
       </button>
@@ -758,10 +761,12 @@
   const MAX_POINTS = 180000;
   const TIERS = [60000, 120000, 180000];
   const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID'];
+  const MOTION_MODES = ['PULSE', 'ORBIT', 'STILL'];
   const ARC_LEN = 174.36;
 
   const state = {
     preset: 0,
+    motionMode: 0,
     tierIdx: 1,
     bgCut: true,
     lum: 0.82,
@@ -821,6 +826,8 @@
   const btnImg = document.getElementById('btn-img');
   const btnAud = document.getElementById('btn-aud');
   const btnBgCut = document.getElementById('btn-bgcut');
+  const btnMotion = document.getElementById('btn-motion');
+  const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
   const tierText = document.getElementById('tier-text');
   const btnMic = document.getElementById('btn-mic');
@@ -930,7 +937,7 @@
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({
-          id: 'prefs', preset: state.preset, tierIdx: state.tierIdx, bgCut: state.bgCut,
+          id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut,
           lum: state.lum, den: state.den, sen: state.sen
         });
         tx.oncomplete = () => resolve();
@@ -966,7 +973,8 @@
   let audioCtx = null, analyser = null, mediaSrc = null, micStream = null, micSrc = null, fftBuf = null;
   const audioMetrics = {
     bass: 0, mid: 0, treble: 0, onset: 0,
-    peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, bassAvg: 0.10
+    peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, bassAvg: 0.10,
+    avgEnergy: 0.12, prevMT: 0, relPeak: 0, shock: -1.0, shockCooldown: 0, flowTime: 0
   };
 
   function ensureAudioContext() {
@@ -1058,66 +1066,99 @@
     btnPlay.classList.toggle('is-active', state.isPlaying);
   }
 
-  function updateAudioMetrics() {
+  function updateAudioMetrics(dt) {
+    let nBass = 0, nMid = 0, nTreble = 0, rawOnset = 0;
+    let hasSignal = false;
+    const sens = 0.35 + state.sen * 1.45;
+
     if (state.nativeFftOverride) {
       const nf = state.nativeFftOverride;
-      const smooth = (c, t) => c + (t - c) * (t > c ? 0.35 : 0.08);
-      audioMetrics.bass = smooth(audioMetrics.bass, nf.bass);
-      audioMetrics.mid = smooth(audioMetrics.mid, nf.mid);
-      audioMetrics.treble = smooth(audioMetrics.treble, nf.treble);
-      audioMetrics.onset = Math.max(audioMetrics.onset * 0.85, nf.onset || 0);
-      if (state.playerVisible) {
-        vuBar.style.transform = 'scaleX(' + Math.min(1, audioMetrics.bass * 0.65 + audioMetrics.mid * 0.45).toFixed(3) + ')';
-      }
-      return;
+      nBass = Math.min(1.0, (nf.bass || 0) * (0.65 + state.sen * 0.70));
+      nMid = Math.min(1.0, (nf.mid || 0) * (0.65 + state.sen * 0.70));
+      nTreble = Math.min(1.0, (nf.treble || 0) * (0.65 + state.sen * 0.70));
+      rawOnset = Math.min(1.0, (nf.onset || 0) * (0.75 + state.sen * 0.55));
+      hasSignal = (nBass + nMid + nTreble + rawOnset) > 0.008;
+    } else if (analyser && fftBuf && (state.isPlaying || state.micActive)) {
+      analyser.getByteFrequencyData(fftBuf);
+      const sr = audioCtx ? audioCtx.sampleRate : 44100;
+      const binHz = sr / analyser.fftSize;
+      const maxBin = fftBuf.length - 1;
+      const avgBand = (loHz, hiHz) => {
+        const b0 = Math.max(1, Math.floor(loHz / binHz));
+        const b1 = Math.min(maxBin, Math.ceil(hiHz / binHz));
+        let sum = 0, count = 0;
+        for (let i = b0; i <= b1; i++) { sum += fftBuf[i]; count++; }
+        return count > 0 ? (sum / (count * 255)) : 0;
+      };
+      const rawBass = avgBand(20, 160);
+      const rawMid = avgBand(160, 2200);
+      const rawTreble = avgBand(2200, 12000);
+      audioMetrics.peakBass = Math.max(rawBass, audioMetrics.peakBass * 0.994, 0.14);
+      audioMetrics.peakMid = Math.max(rawMid, audioMetrics.peakMid * 0.994, 0.12);
+      audioMetrics.peakTreble = Math.max(rawTreble, audioMetrics.peakTreble * 0.994, 0.08);
+      nBass = Math.min(1.0, (rawBass / audioMetrics.peakBass) * sens);
+      nMid = Math.min(1.0, (rawMid / audioMetrics.peakMid) * sens);
+      nTreble = Math.min(1.0, (rawTreble / audioMetrics.peakTreble) * sens);
+      audioMetrics.bassAvg = audioMetrics.bassAvg * 0.90 + nBass * 0.10;
+      const delta = nBass - audioMetrics.bassAvg;
+      if (delta > 0.15) rawOnset = Math.min(1.0, delta * 2.6);
+      hasSignal = true;
     }
 
-    if (!analyser || !fftBuf || (!state.isPlaying && !state.micActive)) {
-      audioMetrics.bass *= 0.90;
-      audioMetrics.mid *= 0.90;
-      audioMetrics.treble *= 0.90;
-      audioMetrics.onset *= 0.84;
-      if (state.playerVisible) vuBar.style.transform = 'scaleX(0)';
-      return;
+    const mode = state.motionMode; // 0: PULSE, 1: ORBIT, 2: STILL
+    const atkB = mode === 0 ? 0.58 : (mode === 1 ? 0.16 : 0.28);
+    const relB = mode === 0 ? 0.14 : (mode === 1 ? 0.045 : 0.028);
+    const atkM = mode === 0 ? 0.34 : (mode === 1 ? 0.14 : 0.42);
+    const relM = mode === 0 ? 0.08 : (mode === 1 ? 0.042 : 0.024);
+    const atkT = mode === 0 ? 0.48 : (mode === 1 ? 0.20 : 0.46);
+    const relT = mode === 0 ? 0.12 : (mode === 1 ? 0.055 : 0.030);
+    const env = (c, t, a, r) => c + (t - c) * (t > c ? a : r);
+
+    audioMetrics.bass = env(audioMetrics.bass, nBass, atkB, relB);
+    audioMetrics.mid = env(audioMetrics.mid, nMid, atkM, relM);
+    audioMetrics.treble = env(audioMetrics.treble, nTreble, atkT, relT);
+
+    // Rolling ~2.4s baseline for relative dynamic contrast (prevents flat loud rock choruses & catches quiet piano strikes)
+    const energy = nBass * 0.46 + nMid * 0.36 + nTreble * 0.18;
+    audioMetrics.avgEnergy += (energy - audioMetrics.avgEnergy) * Math.min(1.0, dt * 0.55);
+    const rel = Math.max(0.0, Math.min(1.0, (energy - audioMetrics.avgEnergy * 0.88) * 3.4));
+    audioMetrics.relPeak = env(audioMetrics.relPeak, rel, mode === 0 ? 0.55 : 0.28, mode === 2 ? 0.035 : 0.10);
+
+    // Piano / minimalist key-strike accent on mid+treble transient
+    const mtNow = nMid * 0.65 + nTreble * 0.55;
+    const mtStrike = Math.max(0.0, (mtNow - audioMetrics.prevMT) * 4.2);
+    audioMetrics.prevMT = audioMetrics.prevMT * 0.72 + mtNow * 0.28;
+
+    const effOnset = mode === 2
+      ? Math.min(1.0, Math.max(mtStrike, rawOnset * 0.65))
+      : Math.min(1.0, Math.max(rawOnset, rel * 0.85));
+    const onsetDecay = mode === 2 ? 0.93 : (mode === 1 ? 0.89 : 0.83);
+    audioMetrics.onset = Math.max(audioMetrics.onset * onsetDecay, effOnset);
+
+    // Expanding center-out shockwave / piano ripple phase
+    audioMetrics.shockCooldown = Math.max(0, audioMetrics.shockCooldown - dt);
+    const triggerThresh = mode === 2 ? 0.28 : (mode === 1 ? 0.46 : 0.34);
+    const triggerVal = mode === 2 ? mtStrike : Math.max(rawOnset, audioMetrics.relPeak);
+    if (hasSignal && triggerVal > triggerThresh && audioMetrics.shockCooldown <= 0) {
+      audioMetrics.shock = 0.0;
+      audioMetrics.shockCooldown = mode === 0 ? 0.26 : (mode === 1 ? 0.55 : 0.42);
+    }
+    if (audioMetrics.shock >= 0.0) {
+      const shockSpeed = mode === 0 ? 1.55 : (mode === 1 ? 0.85 : 0.72);
+      audioMetrics.shock += dt * shockSpeed;
+      if (audioMetrics.shock > 1.0) audioMetrics.shock = -1.0;
     }
 
-    analyser.getByteFrequencyData(fftBuf);
-    const sr = audioCtx ? audioCtx.sampleRate : 44100;
-    const binHz = sr / analyser.fftSize;
-    const maxBin = fftBuf.length - 1;
-    const avgBand = (loHz, hiHz) => {
-      const b0 = Math.max(1, Math.floor(loHz / binHz));
-      const b1 = Math.min(maxBin, Math.ceil(hiHz / binHz));
-      let sum = 0, count = 0;
-      for (let i = b0; i <= b1; i++) { sum += fftBuf[i]; count++; }
-      return count > 0 ? (sum / (count * 255)) : 0;
-    };
-
-    const rawBass = avgBand(20, 160);
-    const rawMid = avgBand(160, 2000);
-    const rawTreble = avgBand(2000, 12000);
-
-    audioMetrics.peakBass = Math.max(rawBass, audioMetrics.peakBass * 0.994, 0.14);
-    audioMetrics.peakMid = Math.max(rawMid, audioMetrics.peakMid * 0.994, 0.12);
-    audioMetrics.peakTreble = Math.max(rawTreble, audioMetrics.peakTreble * 0.994, 0.08);
-
-    const sens = 0.35 + state.sen * 1.45;
-    const nBass = Math.min(1.0, (rawBass / audioMetrics.peakBass) * sens);
-    const nMid = Math.min(1.0, (rawMid / audioMetrics.peakMid) * sens);
-    const nTreble = Math.min(1.0, (rawTreble / audioMetrics.peakTreble) * sens);
-
-    const smooth = (curr, target) => curr + (target - curr) * (target > curr ? 0.35 : 0.06);
-    audioMetrics.bass = smooth(audioMetrics.bass, nBass);
-    audioMetrics.mid = smooth(audioMetrics.mid, nMid);
-    audioMetrics.treble = smooth(audioMetrics.treble, nTreble);
-
-    audioMetrics.bassAvg = audioMetrics.bassAvg * 0.90 + nBass * 0.10;
-    const delta = nBass - audioMetrics.bassAvg;
-    if (delta > 0.17) audioMetrics.onset = Math.min(1.0, Math.max(audioMetrics.onset, delta * 2.5));
-    else audioMetrics.onset *= 0.85;
+    // Integrated radial flow clock (smooth speed modulation with zero phase jumps)
+    const flowSpeed = mode === 0
+      ? (0.20 + audioMetrics.bass * 0.52 + audioMetrics.onset * 0.78)
+      : (mode === 1
+        ? (0.14 + audioMetrics.mid * 0.32 + audioMetrics.bass * 0.22 + audioMetrics.relPeak * 0.25)
+        : (0.025 + audioMetrics.onset * 0.38 + audioMetrics.mid * 0.16));
+    audioMetrics.flowTime += dt * flowSpeed;
 
     if (state.playerVisible) {
-      const lvl = Math.min(1.0, audioMetrics.bass * 0.65 + audioMetrics.mid * 0.45);
+      const lvl = hasSignal ? Math.min(1.0, audioMetrics.bass * 0.58 + audioMetrics.mid * 0.42 + audioMetrics.relPeak * 0.18) : 0;
       vuBar.style.transform = 'scaleX(' + lvl.toFixed(3) + ')';
     }
   }
@@ -1592,6 +1633,9 @@
     uniform float uOnset;
     uniform float uLum;
     uniform float uPreset;
+    uniform float uMotion;
+    uniform float uShock;
+    uniform float uDyn;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -1710,11 +1754,22 @@
       float diag = dot(p, vec2(0.58, 0.81)) * 0.22 + 0.22;
       float transMask = uTransition > 0.99 ? 1.0 : smoothstep(0.38 + diag, 0.82 + diag, uTransition);
 
+      float rad = length(p);
+      float ringW = uMotion > 1.5 ? 0.14 : 0.095;
+      float shockRing = (uShock >= 0.0) ? exp(-pow((rad - uShock * 1.15) / ringW, 2.0)) * (1.0 - uShock) : 0.0;
+
       vec3 norm = normalize(vec3(-grad * 5.0, 0.66));
       vec3 lDir = normalize(vec3(0.45 - uRot.y * 1.6, 0.55 + uRot.x * 1.6, 0.72));
-      float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25) + uOnset * edge * 0.42;
+      float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25)
+        + uOnset * edge * (uMotion > 1.5 ? 0.34 : 0.48)
+        + shockRing * (0.25 + edge * 0.95) * (uMotion > 1.5 ? 0.48 : 0.85);
 
       vec3 graded = gradeGem(rgb, luma, p, edge, glint);
+      // Vocal/mid-range inner breathing glow & quiet-to-loud dynamic contrast
+      float vocalGlow = uMotion < 0.5
+        ? (0.92 + uMid * 0.22 + uDyn * 0.16)
+        : (uMotion < 1.5 ? (0.88 + uMid * 0.30 + uDyn * 0.20) : (0.90 + uMid * 0.24 + shockRing * 0.22));
+      graded *= vocalGlow;
       float stria = 0.988 + 0.012 * sin(uvP.y * 240.0 + uvP.x * 16.0);
       graded *= stria;
 
@@ -1750,9 +1805,12 @@
       if (uAspect > 1.0) world.x *= uAspect;
       else world.y /= uAspect;
 
-      float scale = (1.65 / (2.35 / max(0.60, uZoom))) * (1.0 + uBass * 0.020);
+      float scaleKick = uMotion < 0.5
+        ? (uBass * 0.036 + uDyn * 0.024)
+        : (uMotion < 1.5 ? (uBass * 0.022 + uMid * 0.016) : (uBass * 0.006 + uOnset * 0.008));
+      float scale = (1.65 / (2.35 / max(0.60, uZoom))) * (1.0 + scaleKick);
       vec2 p = world / scale;
-      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.055 + uBass * 0.018);
+      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.055 + uBass * (uMotion > 1.5 ? 0.006 : 0.020));
 
       float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
       float baseY = -spanY + 0.08;
@@ -1804,6 +1862,10 @@
     uniform float uDen;
     uniform float uPreset;
     uniform float uDensityComp;
+    uniform float uMotion;
+    uniform float uShock;
+    uniform float uFlowTime;
+    uniform float uDyn;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -1885,22 +1947,77 @@
         colData = aColTo;
       }
 
-      float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
-      float idleAmp = layer > 2.5 ? 0.022 : 0.0035;
-      pos.x += sin(phase) * idleAmp;
-      pos.y += cos(phase * 0.83) * idleAmp;
-      pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp * 1.15;
+      // Split 78% anchored specimen grains (preserves sharp artwork) vs 22% center-out radial flow grains
+      float isFlow = step(0.78, seed);
+      float flowAlphaMul = 1.0;
 
-      pos.z += uBass * (0.075 + edge * 0.07);
-      pos.xy *= 1.0 + uBass * 0.026;
+      if (isFlow > 0.5) {
+        float life = fract(uFlowTime * (0.46 + fract(seed * 19.31) * 0.52) + fract(seed * 7.13));
+        vec2 originXY = pos.xy * (0.22 + 0.42 * fract(seed * 13.7));
+        vec2 dir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.09);
 
-      float focusTighten = max(0.0, 1.0 - uMid * 0.78);
-      pos.xy += aNormal.xy * (1.0 - edge) * 0.007 * focusTighten;
+        if (uMotion < 0.5) {
+          // PULSE: Straight high-energy radial rays shooting outward from center
+          float dist = pow(life, 0.85) * (0.68 + uBass * 0.34 + uDyn * 0.28);
+          pos.xy = originXY + dir * dist;
+          pos.z += (life - 0.3) * (0.14 + uBass * 0.16);
+        } else if (uMotion < 1.5) {
+          // ORBIT: Graceful subtle spiral vortex drifting outward like luminous stardust
+          float spinDir = fract(seed * 11.7) > 0.5 ? 1.0 : -1.0;
+          float ang = life * (0.72 + uMid * 0.42) * spinDir;
+          float ca = cos(ang), sa = sin(ang);
+          vec2 sDir = vec2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
+          float dist = pow(life, 0.92) * (0.62 + uMid * 0.28 + uBass * 0.20);
+          pos.xy = originXY + sDir * dist;
+          pos.z += sin(life * 3.14159) * (0.12 + uMid * 0.12);
+        } else {
+          // STILL: Calm concentric ripple drift that wakes gracefully on piano/minimalist strikes
+          float dist = pow(life, 1.05) * (0.50 + uOnset * 0.32 + uMid * 0.20);
+          pos.xy = originXY + dir * dist;
+          pos.z += sin(life * 3.14159) * (0.05 + uOnset * 0.08);
+        }
 
-      float dustMask = smoothstep(0.32, 0.88, edge) * step(0.52, seed);
-      float dustLift = uTreble * dustMask * (0.04 + fract(uTime * 0.65 + seed) * 0.14);
-      pos.y += dustLift;
-      pos.z += dustLift * 0.60;
+        // Smooth spawn at core -> dissolve cleanly into OLED black outer void
+        float envLife = smoothstep(0.0, 0.16, life) * (1.0 - smoothstep(0.52, 1.0, life));
+        float stillGate = uMotion > 1.5 ? (0.28 + uOnset * 0.95 + uMid * 0.55) : (0.68 + uBass * 0.35 + uMid * 0.25);
+        flowAlphaMul = clamp(envLife * stillGate * 1.45, 0.0, 1.35);
+      } else {
+        // Anchored specimen grains: mode-specific drum/vocal/string choreography
+        float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
+        float idleScale = uMotion > 1.5 ? 0.24 : (uMotion > 0.5 ? 0.85 : 1.0);
+        float idleAmp = (layer > 2.5 ? 0.020 : 0.0032) * idleScale;
+        pos.x += sin(phase) * idleAmp;
+        pos.y += cos(phase * 0.83) * idleAmp;
+        pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp * 1.15;
+
+        // Drum kick / low-end Z-axis push & scale
+        if (uMotion < 0.5) {
+          pos.z += uBass * (0.105 + edge * 0.095) + uDyn * 0.055;
+          pos.xy *= 1.0 + uBass * 0.036 + uDyn * 0.022;
+        } else if (uMotion < 1.5) {
+          pos.z += uBass * (0.065 + edge * 0.055) + uMid * 0.040;
+          pos.xy *= 1.0 + uBass * 0.022 + uMid * 0.016;
+        } else {
+          pos.z += uBass * 0.018 + uOnset * (0.025 + edge * 0.035);
+          pos.xy *= 1.0 + uBass * 0.006;
+        }
+
+        // Vocal / mid-range focus tightening
+        float focusTighten = max(0.0, 1.0 - uMid * 0.82);
+        pos.xy += aNormal.xy * (1.0 - edge) * 0.0065 * focusTighten;
+
+        // Strings / guitar / cymbal high-frequency edge vibration
+        float vibAmp = uMotion < 0.5 ? 0.0095 : (uMotion < 1.5 ? 0.0055 : 0.0040);
+        float vibFreq = uMotion < 0.5 ? 26.0 : (uMotion < 1.5 ? 12.0 : 16.0);
+        float hiVib = sin(uTime * vibFreq + seed * 91.0) * uTreble * edge * vibAmp;
+        pos.xy += aNormal.xy * hiVib;
+      }
+
+      // Expanding center-out shockwave / piano ripple passing through particles
+      float pRad = length(pos.xy);
+      float pRingW = uMotion > 1.5 ? 0.14 : 0.095;
+      float pShock = (uShock >= 0.0) ? exp(-pow((pRad - uShock * 1.15) / pRingW, 2.0)) * (1.0 - uShock) : 0.0;
+      pos.z += pShock * (uMotion > 1.5 ? 0.035 : 0.085);
 
       float cx = cos(uRot.x), sx = sin(uRot.x);
       float cy = cos(uRot.y), sy = sin(uRot.y);
@@ -1931,8 +2048,9 @@
       // ~8% elite high-luminance beat-synced diamond sparks along edges and bright facets
       float sparkSel = step(0.915, fract(seed * 37.17 + edge * 2.31));
       float sparkPulse = pow(0.5 + 0.5 * sin(uTime * (3.1 + seed * 4.4) + seed * 41.0), 2.4);
-      float spark = sparkSel * smoothstep(0.12, 0.68, edge + colData.a * 0.60) * (0.35 + sparkPulse * 0.65 + uOnset * 0.85 + uBass * 0.35);
-      vSpark = clamp(spark, 0.0, 1.4);
+      float spark = sparkSel * smoothstep(0.12, 0.68, edge + colData.a * 0.60) * (0.35 + sparkPulse * 0.65 + uOnset * 0.85 + uBass * 0.35)
+        + pShock * (0.55 + edge * 0.75) * (uMotion > 1.5 ? 0.65 : 1.05);
+      vSpark = clamp(spark, 0.0, 1.5);
 
       float chromaSizeBoost = mix(1.0, 1.12 + isFlash * 0.16 + edge * 0.10, isChroma);
       float sparkSizeBoost = 1.0 + vSpark * (0.68 + isChroma * 0.32);
@@ -1944,8 +2062,8 @@
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
       float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
       float sparkAlphaAdd = vSpark * (0.48 + isChroma * 0.24);
-      float dustFade = 1.0 - clamp(dustLift * 3.8, 0.0, 0.72);
-      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * uDensityComp * dustFade * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
+      float flowBoost = isFlow > 0.5 ? 1.55 : 1.0;
+      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85 + pShock * 0.65), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vLayer = layer;
       vSeed = seed;
     }
@@ -2055,7 +2173,10 @@
       uPreset: gl.getUniformLocation(reliefProg, 'uPreset'),
       uBgColor: gl.getUniformLocation(reliefProg, 'uBgColor'),
       uBgTol: gl.getUniformLocation(reliefProg, 'uBgTol'),
-      uCutBg: gl.getUniformLocation(reliefProg, 'uCutBg')
+      uCutBg: gl.getUniformLocation(reliefProg, 'uCutBg'),
+      uMotion: gl.getUniformLocation(reliefProg, 'uMotion'),
+      uShock: gl.getUniformLocation(reliefProg, 'uShock'),
+      uDyn: gl.getUniformLocation(reliefProg, 'uDyn')
     };
 
     pLocs = {
@@ -2078,7 +2199,11 @@
       uLum: gl.getUniformLocation(pointProg, 'uLum'),
       uDen: gl.getUniformLocation(pointProg, 'uDen'),
       uPreset: gl.getUniformLocation(pointProg, 'uPreset'),
-      uDensityComp: gl.getUniformLocation(pointProg, 'uDensityComp')
+      uDensityComp: gl.getUniformLocation(pointProg, 'uDensityComp'),
+      uMotion: gl.getUniformLocation(pointProg, 'uMotion'),
+      uShock: gl.getUniformLocation(pointProg, 'uShock'),
+      uFlowTime: gl.getUniformLocation(pointProg, 'uFlowTime'),
+      uDyn: gl.getUniformLocation(pointProg, 'uDyn')
     };
 
     quadVbo = gl.createBuffer();
@@ -2163,7 +2288,7 @@
     if (state.transition < 1.0) {
       state.transition = Math.min(1.0, (now - state.transitionStart) / 1200.0);
     }
-    updateAudioMetrics();
+    updateAudioMetrics(dt);
 
     if (!state.isDraggingCanvas) {
       state.targetRotX *= Math.pow(0.28, dt);
@@ -2197,6 +2322,9 @@
     gl.uniform3f(rLocs.uBgColor, state.bgColor[0], state.bgColor[1], state.bgColor[2]);
     gl.uniform1f(rLocs.uBgTol, state.bgTol);
     gl.uniform1f(rLocs.uCutBg, (state.bgCut && state.hasUniformBg) ? 1.0 : 0.0);
+    gl.uniform1f(rLocs.uMotion, state.motionMode);
+    gl.uniform1f(rLocs.uShock, audioMetrics.shock);
+    gl.uniform1f(rLocs.uDyn, audioMetrics.relPeak);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -2224,6 +2352,10 @@
       gl.uniform1f(pLocs.uDen, state.den);
       gl.uniform1f(pLocs.uPreset, state.preset);
       gl.uniform1f(pLocs.uDensityComp, densityComp);
+      gl.uniform1f(pLocs.uMotion, state.motionMode);
+      gl.uniform1f(pLocs.uShock, audioMetrics.shock);
+      gl.uniform1f(pLocs.uFlowTime, audioMetrics.flowTime);
+      gl.uniform1f(pLocs.uDyn, audioMetrics.relPeak);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -2238,6 +2370,7 @@
   function syncUIState() {
     document.body.setAttribute('data-preset', String(state.preset));
     tierText.textContent = (TIERS[state.tierIdx] / 1000) + 'K';
+    motionText.textContent = MOTION_MODES[state.motionMode];
     btnBgCut.classList.toggle('is-active', state.bgCut);
 
     trackTitle.textContent = state.audioTitle || state.specimenName;
@@ -2534,6 +2667,15 @@
     if (state.hasUserImage && state.lastImageBitmap) sampleImageToHybrid(state.lastImageBitmap, TIERS[state.tierIdx]);
   });
 
+  btnMotion.addEventListener('click', () => {
+    haptic(6);
+    state.motionMode = (state.motionMode + 1) % MOTION_MODES.length;
+    audioMetrics.shock = 0.0;
+    syncUIState();
+    savePrefsToIDB();
+    showToast('Mode · ' + MOTION_MODES[state.motionMode]);
+  });
+
   btnTier.addEventListener('click', () => {
     haptic(6);
     state.tierIdx = (state.tierIdx + 1) % TIERS.length;
@@ -2607,6 +2749,7 @@
       const prefs = await loadPrefsFromIDB();
       if (prefs) {
         if (typeof prefs.preset === 'number') state.preset = prefs.preset % PRESET_NAMES.length;
+        if (typeof prefs.motionMode === 'number') state.motionMode = prefs.motionMode % MOTION_MODES.length;
         if (typeof prefs.tierIdx === 'number') state.tierIdx = prefs.tierIdx % TIERS.length;
         if (typeof prefs.bgCut === 'boolean') state.bgCut = prefs.bgCut;
         if (typeof prefs.lum === 'number') state.lum = Math.max(0.25, prefs.lum);
