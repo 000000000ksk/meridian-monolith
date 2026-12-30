@@ -974,7 +974,9 @@
   const audioMetrics = {
     bass: 0, mid: 0, treble: 0, onset: 0,
     peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, bassAvg: 0.10,
-    avgEnergy: 0.12, prevMT: 0, relPeak: 0, shock: -1.0, shockCooldown: 0, flowTime: 0
+    avgEnergy: 0.12, prevMT: 0, relPeak: 0, shock: -1.0, shockCooldown: 0, flowTime: 0,
+    onsetTimes: [], lastPeakSec: -10, lastStrikeSec: -10, strikeRate: 1.0,
+    estBpm: 112.0, bpmConf: 0.0, beatPhase: 0.0, beatIndex: 0, beatPulse: 0.0, barAccent: 0.0
   };
 
   function ensureAudioContext() {
@@ -1106,55 +1108,128 @@
     }
 
     const mode = state.motionMode; // 0: PULSE, 1: ORBIT, 2: STILL
-    const atkB = mode === 0 ? 0.58 : (mode === 1 ? 0.16 : 0.28);
-    const relB = mode === 0 ? 0.14 : (mode === 1 ? 0.045 : 0.028);
-    const atkM = mode === 0 ? 0.34 : (mode === 1 ? 0.14 : 0.42);
-    const relM = mode === 0 ? 0.08 : (mode === 1 ? 0.042 : 0.024);
-    const atkT = mode === 0 ? 0.48 : (mode === 1 ? 0.20 : 0.46);
-    const relT = mode === 0 ? 0.12 : (mode === 1 ? 0.055 : 0.030);
-    const env = (c, t, a, r) => c + (t - c) * (t > c ? a : r);
-
-    audioMetrics.bass = env(audioMetrics.bass, nBass, atkB, relB);
-    audioMetrics.mid = env(audioMetrics.mid, nMid, atkM, relM);
-    audioMetrics.treble = env(audioMetrics.treble, nTreble, atkT, relT);
 
     // Rolling ~2.4s baseline for relative dynamic contrast (prevents flat loud rock choruses & catches quiet piano strikes)
     const energy = nBass * 0.46 + nMid * 0.36 + nTreble * 0.18;
     audioMetrics.avgEnergy += (energy - audioMetrics.avgEnergy) * Math.min(1.0, dt * 0.55);
     const rel = Math.max(0.0, Math.min(1.0, (energy - audioMetrics.avgEnergy * 0.88) * 3.4));
-    audioMetrics.relPeak = env(audioMetrics.relPeak, rel, mode === 0 ? 0.55 : 0.28, mode === 2 ? 0.035 : 0.10);
 
-    // Piano / minimalist key-strike accent on mid+treble transient
+    // Piano / minimalist key-strike accent on mid+treble transient + adaptive strike interval pacing
     const mtNow = nMid * 0.65 + nTreble * 0.55;
     const mtStrike = Math.max(0.0, (mtNow - audioMetrics.prevMT) * 4.2);
     audioMetrics.prevMT = audioMetrics.prevMT * 0.72 + mtNow * 0.28;
 
+    if (hasSignal && mtStrike > 0.26 && (elapsedSec - audioMetrics.lastStrikeSec) > 0.16) {
+      const strikeGap = elapsedSec - audioMetrics.lastStrikeSec;
+      audioMetrics.lastStrikeSec = elapsedSec;
+      if (strikeGap > 0.16 && strikeGap < 3.0) {
+        const targetRate = Math.max(0.45, Math.min(2.15, 0.65 / strikeGap));
+        audioMetrics.strikeRate += (targetRate - audioMetrics.strikeRate) * 0.25;
+      }
+    } else if (!hasSignal || (elapsedSec - audioMetrics.lastStrikeSec) > 2.5) {
+      audioMetrics.strikeRate += (0.65 - audioMetrics.strikeRate) * Math.min(1.0, dt * 0.6);
+    }
+
+    // Under-the-hood Real-Time BPM Estimation (IOI median + octave folding) & Soft PLL Beat Lock
+    const beatPeakHit = hasSignal && (rawOnset > 0.30 || rel > 0.40) && (elapsedSec - audioMetrics.lastPeakSec) > 0.24;
+    if (beatPeakHit) {
+      audioMetrics.lastPeakSec = elapsedSec;
+      const ot = audioMetrics.onsetTimes;
+      ot.push(elapsedSec);
+      while (ot.length > 12 || (ot.length > 1 && elapsedSec - ot[0] > 8.5)) ot.shift();
+
+      if (ot.length >= 4) {
+        const bpms = [];
+        for (let i = 1; i < ot.length; i++) {
+          const gap = ot[i] - ot[i - 1];
+          if (gap >= 0.22 && gap <= 2.2) {
+            let b = 60.0 / gap;
+            while (b < 66.0) b *= 2.0;
+            while (b > 168.0) b *= 0.5;
+            bpms.push(b);
+          }
+        }
+        if (bpms.length >= 3) {
+          bpms.sort((a, b) => a - b);
+          const med = bpms[bpms.length >> 1];
+          let inliers = 0;
+          for (let i = 0; i < bpms.length; i++) {
+            if (Math.abs(bpms[i] - med) < med * 0.11) inliers++;
+          }
+          const conf = inliers / bpms.length;
+          audioMetrics.estBpm += (med - audioMetrics.estBpm) * (0.14 + conf * 0.14);
+          audioMetrics.bpmConf += (conf - audioMetrics.bpmConf) * 0.22;
+        }
+      }
+      // Soft PLL phase nudge toward downbeat (0.0) without jarring snaps
+      const err = audioMetrics.beatPhase < 0.5 ? -audioMetrics.beatPhase : (1.0 - audioMetrics.beatPhase);
+      audioMetrics.beatPhase = (audioMetrics.beatPhase + err * 0.26 + 1.0) % 1.0;
+    } else if (!hasSignal || (elapsedSec - audioMetrics.lastPeakSec) > 2.2) {
+      audioMetrics.bpmConf *= Math.exp(-dt * 0.55);
+    }
+
+    const beatsPerSec = audioMetrics.estBpm / 60.0;
+    audioMetrics.beatPhase += dt * beatsPerSec;
+    if (audioMetrics.beatPhase >= 1.0) {
+      audioMetrics.beatPhase -= Math.floor(audioMetrics.beatPhase);
+      audioMetrics.beatIndex = (audioMetrics.beatIndex + 1) & 3;
+      if (audioMetrics.beatIndex === 0 && hasSignal && audioMetrics.bpmConf > 0.35) {
+        audioMetrics.barAccent = Math.min(1.0, Math.max(audioMetrics.barAccent, 0.80 * audioMetrics.bpmConf));
+      }
+    }
+    audioMetrics.barAccent *= Math.exp(-dt * 2.1);
+    const beatPush = Math.pow(Math.max(0.0, 1.0 - audioMetrics.beatPhase), 2.4);
+    audioMetrics.beatPulse = hasSignal ? (beatPush * audioMetrics.bpmConf) : 0.0;
+    const barWave = 0.5 + 0.5 * Math.sin((audioMetrics.beatIndex + audioMetrics.beatPhase) * Math.PI * 0.5);
+
+    const stillRelScale = Math.max(0.6, Math.min(1.8, audioMetrics.strikeRate));
+    const atkB = mode === 0 ? 0.58 : (mode === 1 ? 0.16 : 0.28);
+    const relB = mode === 0 ? 0.14 : (mode === 1 ? 0.045 : 0.026 * stillRelScale);
+    const atkM = mode === 0 ? 0.34 : (mode === 1 ? 0.14 : 0.42);
+    const relM = mode === 0 ? 0.08 : (mode === 1 ? 0.042 : 0.022 * stillRelScale);
+    const atkT = mode === 0 ? 0.48 : (mode === 1 ? 0.20 : 0.46);
+    const relT = mode === 0 ? 0.12 : (mode === 1 ? 0.055 : 0.028 * stillRelScale);
+    const env = (c, t, a, r) => c + (t - c) * (t > c ? a : r);
+
+    audioMetrics.bass = env(audioMetrics.bass, nBass, atkB, relB);
+    audioMetrics.mid = env(audioMetrics.mid, nMid, atkM, relM);
+    audioMetrics.treble = env(audioMetrics.treble, nTreble, atkT, relT);
+    audioMetrics.relPeak = env(audioMetrics.relPeak, rel, mode === 0 ? 0.55 : 0.28, mode === 2 ? 0.032 * stillRelScale : 0.10);
+
     const effOnset = mode === 2
       ? Math.min(1.0, Math.max(mtStrike, rawOnset * 0.65))
       : Math.min(1.0, Math.max(rawOnset, rel * 0.85));
-    const onsetDecay = mode === 2 ? 0.93 : (mode === 1 ? 0.89 : 0.83);
+    const onsetDecay = mode === 2 ? Math.max(0.86, 0.945 - (stillRelScale - 0.6) * 0.04) : (mode === 1 ? 0.89 : 0.83);
     audioMetrics.onset = Math.max(audioMetrics.onset * onsetDecay, effOnset);
 
-    // Expanding center-out shockwave / piano ripple phase
+    // Expanding center-out shockwave / piano ripple phase (speed also scales naturally with track tempo)
     audioMetrics.shockCooldown = Math.max(0, audioMetrics.shockCooldown - dt);
     const triggerThresh = mode === 2 ? 0.28 : (mode === 1 ? 0.46 : 0.34);
     const triggerVal = mode === 2 ? mtStrike : Math.max(rawOnset, audioMetrics.relPeak);
     if (hasSignal && triggerVal > triggerThresh && audioMetrics.shockCooldown <= 0) {
       audioMetrics.shock = 0.0;
-      audioMetrics.shockCooldown = mode === 0 ? 0.26 : (mode === 1 ? 0.55 : 0.42);
+      const beatSec = 60.0 / Math.max(66.0, audioMetrics.estBpm);
+      audioMetrics.shockCooldown = mode === 0 ? Math.max(0.22, beatSec * 0.48) : (mode === 1 ? Math.max(0.45, beatSec * 0.95) : 0.38);
     }
     if (audioMetrics.shock >= 0.0) {
-      const shockSpeed = mode === 0 ? 1.55 : (mode === 1 ? 0.85 : 0.72);
+      const tempoRatio = Math.max(0.70, Math.min(1.45, audioMetrics.estBpm / 112.0));
+      const shockSpeed = (mode === 0 ? 1.50 : (mode === 1 ? 0.82 : 0.68 * stillRelScale)) * (mode === 2 ? 1.0 : tempoRatio);
       audioMetrics.shock += dt * shockSpeed;
       if (audioMetrics.shock > 1.0) audioMetrics.shock = -1.0;
     }
 
-    // Integrated radial flow clock (smooth speed modulation with zero phase jumps)
-    const flowSpeed = mode === 0
-      ? (0.20 + audioMetrics.bass * 0.52 + audioMetrics.onset * 0.78)
-      : (mode === 1
-        ? (0.14 + audioMetrics.mid * 0.32 + audioMetrics.bass * 0.22 + audioMetrics.relPeak * 0.25)
-        : (0.025 + audioMetrics.onset * 0.38 + audioMetrics.mid * 0.16));
+    // Tempo & Rhythm-Synced Radial Flow Clock (smoothly falls back to volume flow on non-rhythmic tracks)
+    const conf = audioMetrics.bpmConf;
+    let flowSpeed;
+    if (mode === 0) {
+      const groove = (1.0 - conf) + conf * (0.40 + beatPush * 1.65 + audioMetrics.barAccent * 0.45);
+      flowSpeed = (beatsPerSec * 0.26) * groove * (0.42 + audioMetrics.bass * 0.56 + audioMetrics.onset * 0.62);
+    } else if (mode === 1) {
+      const barGroove = (1.0 - conf) + conf * (0.60 + barWave * 0.80 + audioMetrics.barAccent * 0.32);
+      flowSpeed = (beatsPerSec * 0.17) * barGroove * (0.50 + audioMetrics.mid * 0.45 + audioMetrics.bass * 0.25);
+    } else {
+      flowSpeed = (0.02 + audioMetrics.onset * 0.34 + audioMetrics.mid * 0.16) * audioMetrics.strikeRate;
+    }
     audioMetrics.flowTime += dt * flowSpeed;
 
     if (state.playerVisible) {
@@ -1866,6 +1941,8 @@
     uniform float uShock;
     uniform float uFlowTime;
     uniform float uDyn;
+    uniform float uBeat;
+    uniform float uBar;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -1957,19 +2034,19 @@
         vec2 dir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.09);
 
         if (uMotion < 0.5) {
-          // PULSE: Straight high-energy radial rays shooting outward from center
-          float dist = pow(life, 0.85) * (0.68 + uBass * 0.34 + uDyn * 0.28);
+          // PULSE: Straight high-energy radial rays riding the real beat phase
+          float dist = pow(life, 0.85) * (0.66 + uBass * 0.32 + uDyn * 0.24 + uBeat * 0.18);
           pos.xy = originXY + dir * dist;
-          pos.z += (life - 0.3) * (0.14 + uBass * 0.16);
+          pos.z += (life - 0.3) * (0.14 + uBass * 0.16 + uBar * 0.08);
         } else if (uMotion < 1.5) {
-          // ORBIT: Graceful subtle spiral vortex drifting outward like luminous stardust
+          // ORBIT: Graceful subtle spiral vortex breathing with 4-beat bar phase
           float spinDir = fract(seed * 11.7) > 0.5 ? 1.0 : -1.0;
-          float ang = life * (0.72 + uMid * 0.42) * spinDir;
+          float ang = life * (0.72 + uMid * 0.42 + uBar * 0.32) * spinDir;
           float ca = cos(ang), sa = sin(ang);
           vec2 sDir = vec2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
-          float dist = pow(life, 0.92) * (0.62 + uMid * 0.28 + uBass * 0.20);
+          float dist = pow(life, 0.92) * (0.62 + uMid * 0.28 + uBass * 0.20 + uBar * 0.12);
           pos.xy = originXY + sDir * dist;
-          pos.z += sin(life * 3.14159) * (0.12 + uMid * 0.12);
+          pos.z += sin(life * 3.14159) * (0.12 + uMid * 0.12 + uBar * 0.06);
         } else {
           // STILL: Calm concentric ripple drift that wakes gracefully on piano/minimalist strikes
           float dist = pow(life, 1.05) * (0.50 + uOnset * 0.32 + uMid * 0.20);
@@ -2062,7 +2139,7 @@
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
       float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
       float sparkAlphaAdd = vSpark * (0.48 + isChroma * 0.24);
-      float flowBoost = isFlow > 0.5 ? 1.55 : 1.0;
+      float flowBoost = isFlow > 0.5 ? (1.52 + uBar * 0.36 + uBeat * 0.18) : 1.0;
       vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85 + pShock * 0.65), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vLayer = layer;
       vSeed = seed;
@@ -2203,7 +2280,9 @@
       uMotion: gl.getUniformLocation(pointProg, 'uMotion'),
       uShock: gl.getUniformLocation(pointProg, 'uShock'),
       uFlowTime: gl.getUniformLocation(pointProg, 'uFlowTime'),
-      uDyn: gl.getUniformLocation(pointProg, 'uDyn')
+      uDyn: gl.getUniformLocation(pointProg, 'uDyn'),
+      uBeat: gl.getUniformLocation(pointProg, 'uBeat'),
+      uBar: gl.getUniformLocation(pointProg, 'uBar')
     };
 
     quadVbo = gl.createBuffer();
@@ -2356,6 +2435,8 @@
       gl.uniform1f(pLocs.uShock, audioMetrics.shock);
       gl.uniform1f(pLocs.uFlowTime, audioMetrics.flowTime);
       gl.uniform1f(pLocs.uDyn, audioMetrics.relPeak);
+      gl.uniform1f(pLocs.uBeat, audioMetrics.beatPulse);
+      gl.uniform1f(pLocs.uBar, audioMetrics.barAccent);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -2603,7 +2684,12 @@
 
   window.MERIDIAN_NATIVE_BRIDGE = {
     setTrackMeta({ title, artist }) {
-      state.audioTitle = title || '';
+      const nextTitle = title || '';
+      if (nextTitle && nextTitle !== state.audioTitle) {
+        audioMetrics.onsetTimes.length = 0;
+        audioMetrics.bpmConf *= 0.20;
+      }
+      state.audioTitle = nextTitle;
       if (artist) state.specimenName = formatSpecimenName(artist);
       syncUIState();
     },
