@@ -100,36 +100,50 @@ class AudioVisualizerBridge(
         val bins = fft.size / 2
         val binHz = if (sampleRateHz > 0) sampleRateHz / fft.size.toDouble() else 86.0
 
+        // Phase 3.20: Fletcher-Munson equal-loudness weighting + Weber-Fechner log loudness
+        fun earWeight(hz: Double): Double = when {
+            hz < 105.0 -> 1.28   // Sub-bass physical punch (40-105Hz)
+            hz < 320.0 -> 0.78   // Trim low-mid boxiness/mud
+            hz < 900.0 -> 1.05   // Body & cello warmth
+            hz < 4200.0 -> 1.42  // Human ear peak sensitivity (violin, vocal, snare crack)
+            else -> 1.15         // Brilliance & harmonic air
+        }
+
+        fun logLoud(x: Float): Float = (ln(1.0 + max(0f, x).toDouble() * 6.8) / ln(7.8)).toFloat().coerceIn(0f, 1f)
+
         fun avgBand(loHz: Double, hiHz: Double): Float {
             val b0 = max(1, (loHz / binHz).toInt())
             val b1 = min(bins - 1, (hiHz / binHz).toInt())
             if (b1 < b0) return 0f
             var sum = 0.0
-            var cnt = 0
+            var wTotal = 0.0
             for (i in b0..b1) {
                 val re = fft[i * 2].toDouble()
                 val im = fft[i * 2 + 1].toDouble()
+                val hz = i * binHz
+                val w = earWeight(hz)
                 val mag = hypot(re, im) / 128.0
-                sum += mag
-                cnt++
+                sum += mag * w
+                wTotal += w
             }
-            return if (cnt > 0) (sum / cnt).toFloat() else 0f
+            return if (wTotal > 0.0) (sum / wTotal).toFloat() else 0f
         }
 
-        val rawBass = avgBand(20.0, 160.0)
-        val rawMid = avgBand(160.0, 2200.0)
-        val rawTreble = avgBand(2200.0, 12000.0)
-        val rawVocal = avgBand(350.0, 2800.0)
+        // Clean Sub-Bass isolation (35-115Hz) + Presence-weighted Mid (260-3400Hz) + Air Treble (3400-12000Hz)
+        val rawBass = avgBand(35.0, 115.0)
+        val rawMid = avgBand(260.0, 3400.0)
+        val rawTreble = avgBand(3400.0, 12000.0)
+        val rawVocal = avgBand(420.0, 3200.0)
 
-        peakBass = max(rawBass, max(peakBass * 0.9965f, 0.20f))
-        peakMid = max(rawMid, max(peakMid * 0.9965f, 0.18f))
-        peakTreble = max(rawTreble, max(peakTreble * 0.9965f, 0.14f))
-        peakVocal = max(rawVocal, max(peakVocal * 0.9965f, 0.16f))
+        peakBass = max(rawBass, max(peakBass * 0.9960f, 0.16f))
+        peakMid = max(rawMid, max(peakMid * 0.9960f, 0.14f))
+        peakTreble = max(rawTreble, max(peakTreble * 0.9960f, 0.10f))
+        peakVocal = max(rawVocal, max(peakVocal * 0.9960f, 0.14f))
 
-        val nBass = min(1.0f, rawBass / peakBass)
-        val nMid = min(1.0f, rawMid / peakMid)
-        val nTreble = min(1.0f, rawTreble / peakTreble)
-        val nVocal = min(1.0f, rawVocal / peakVocal)
+        val nBass = logLoud(min(1.0f, rawBass / peakBass))
+        val nMid = logLoud(min(1.0f, rawMid / peakMid))
+        val nTreble = logLoud(min(1.0f, rawTreble / peakTreble))
+        val nVocal = logLoud(min(1.0f, rawVocal / peakVocal))
 
         var wLogSum = 0.0
         var wSum = 0.0
@@ -145,7 +159,7 @@ class AudioVisualizerBridge(
         val pEnd = min(bins - 1, (8000.0 / binHz).toInt())
         val fStart = max(2, (120.0 / binHz).toInt())
         val fEnd = min(bins - 1, (5800.0 / binHz).toInt())
-        val kEnd = max(2, min(bins - 1, (180.0 / binHz).toInt()))
+        val kEnd = max(2, min(bins - 1, (125.0 / binHz).toInt()))
         val sStart = max(3, (1100.0 / binHz).toInt())
         val sEnd = min(bins - 1, (6200.0 / binHz).toInt())
         if (prevMags.size <= pEnd) prevMags = FloatArray(pEnd + 1)
@@ -214,7 +228,7 @@ class AudioVisualizerBridge(
 
         val attackSlope = (posFlux / max(4.0, pEnd * 0.060)).toFloat().coerceIn(0f, 1f)
 
-        val energyNow = nBass * 0.42f + nMid * 0.38f + nTreble * 0.20f
+        val energyNow = nBass * 0.34f + nMid * 0.44f + nTreble * 0.22f
         val isGentleTail = energyNow > 0.04f && energyNow <= prevEnergy * 1.03f && tonality > 0.42f && onset < 0.26f
         reverbEnv = if (isGentleTail || (sustainEnv > 0.24f && tonality > 0.46f)) {
             min(1.0f, reverbEnv + 0.11f * tonality)

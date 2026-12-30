@@ -804,8 +804,11 @@
       <button id="btn-bgcut" class="pill-btn is-active" type="button" aria-label="Background Cut">
         <span>CUT</span>
       </button>
+      <button id="btn-comp" class="pill-btn" type="button" aria-label="Complementary Space Color">
+        <span>COMP</span>
+      </button>
       <button id="btn-motion" class="pill-btn is-active" type="button" aria-label="Acoustic Motion Mode">
-        <span id="motion-text">PULSE</span>
+        <span id="motion-text">KINETIC</span>
       </button>
       <button id="btn-tier" class="pill-btn" type="button" aria-label="Particle Count">
         <span id="tier-text">160K</span>
@@ -947,7 +950,7 @@
   const MAX_POINTS = 240000;
   const TIERS = [80000, 160000, 240000];
   const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID', 'CHROMA SILK', 'CHROMA VELVET'];
-  const MOTION_MODES = ['PULSE', 'ORBIT', 'STILL'];
+  const MOTION_MODES = ['KINETIC', 'MONOLITH', 'STILL'];
   const ARC_LEN = 174.36;
 
   const state = {
@@ -955,6 +958,7 @@
     motionMode: 0,
     tierIdx: 1,
     bgCut: true,
+    compMode: false,
     lum: 0.82,
     den: 1.00,
     sen: 0.70,
@@ -1025,6 +1029,7 @@
   const btnImg = document.getElementById('btn-img');
   const btnAud = document.getElementById('btn-aud');
   const btnBgCut = document.getElementById('btn-bgcut');
+  const btnComp = document.getElementById('btn-comp');
   const btnMotion = document.getElementById('btn-motion');
   const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
@@ -1264,7 +1269,7 @@
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({
-          id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut,
+          id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode,
           lum: state.lum, den: state.den, sen: state.sen,
           pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs
         });
@@ -1330,8 +1335,32 @@
     // Phase 3.19: Physical Momentum, Acoustic Suspension, 3D Orbital Shift & Air Tremor
     angularVel: 0.14, orbitPhase: 0.0, airViscosity: 0.18,
     orbitMode: 0.30, orbitTilt: 0.22, orbitDir: 1.0, orbitDirTarget: 1.0, dirFlipCooldown: 0.0,
-    inhale: 0.0, gravity: 0.0, heatHaze: 0.0, shimmer: 0.0
+    inhale: 0.0, gravity: 0.0, heatHaze: 0.0, shimmer: 0.0,
+    // Phase 3.20: Kick 3-Point Impact, Vacuum Freeze, Dolly-Zoom FOV, Color Temp & Hall Afterglow
+    kickFlare: 0.0, vacuumFreeze: 0.0, dollyFov: 0.0, colorTemp: 0.0, afterglow: 0.0
   };
+
+  // Phase 3.20: Split-Complementary (~162 deg) hue computation with monochrome silver/indigo fallback
+  function computeSplitCompColor(rgb) {
+    const r = rgb[0], g = rgb[1], b = rgb[2];
+    const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+    const d = maxC - minC;
+    const sat = maxC > 0.001 ? d / maxC : 0.0;
+    if (sat < 0.14) return [0.58, 0.76, 0.98]; // Monochrome fallback: luminous cool ice-indigo
+    let h = 0;
+    if (d > 0.0001) {
+      if (maxC === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (maxC === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    const ch = (h + 0.45) % 1.0; // ~162 deg split-complementary (refined gallery contrast)
+    const cs = Math.max(0.72, Math.min(0.95, sat * 1.12));
+    const cv = 0.96;
+    const i = Math.floor(ch * 6), f = ch * 6 - i;
+    const p = cv * (1 - cs), q = cv * (1 - f * cs), t = cv * (1 - (1 - f) * cs);
+    const m = i % 6;
+    return m === 0 ? [cv, t, p] : m === 1 ? [q, cv, p] : m === 2 ? [p, cv, t] : m === 3 ? [p, q, cv] : m === 4 ? [t, p, cv] : [cv, p, q];
+  }
 
   function ensureAudioContext() {
     if (!audioCtx) {
@@ -1615,8 +1644,12 @@
 
     const mode = state.motionMode; // 0: PULSE, 1: ORBIT, 2: STILL
 
-    // Rolling ~2.4s baseline for relative dynamic contrast + 4-Cue Real-Time Climax Detector
-    const energy = nBass * 0.46 + nMid * 0.36 + nTreble * 0.18;
+    // Phase 3.20: Human-Ear Psychoacoustic Weighting (Weber-Fechner log loudness + 1-4kHz presence boost)
+    const earLog = (v) => Math.log(1.0 + Math.max(0.0, v) * 4.2) / Math.log(5.2);
+    const pBass = earLog(nBass);
+    const pMid = earLog(nMid);
+    const pTreble = earLog(nTreble);
+    const energy = pBass * 0.34 + pMid * 0.44 + pTreble * 0.22;
     audioMetrics.avgEnergy += (energy - audioMetrics.avgEnergy) * Math.min(1.0, dt * 0.55);
     const rel = Math.max(0.0, Math.min(1.0, (energy - audioMetrics.avgEnergy * 0.88) * 3.4));
 
@@ -1826,10 +1859,22 @@
     }
     audioMetrics.releaseBurst *= Math.exp(-dt * 1.25);
 
-    // Grand orchestral breath only (slow 1-2s phrasing swell, never small rapid twitching)
-    const zoomRest = hasSignal ? (audioMetrics.climax * 0.042 + audioMetrics.releaseBurst * 0.022) * (mode === 2 ? 0.25 : 1.0) : 0.0;
-    audioMetrics.zoomSpring += (zoomRest - audioMetrics.zoomSpring) * Math.min(1.0, dt * 1.8);
-    audioMetrics.impactZoom = audioMetrics.zoomSpring;
+    // Phase 3.20: Selectable Album Motion — KINETIC (weighty spring Z-thrust + recoil) vs MONOLITH (calm grounded) vs STILL
+    if (mode === 0) {
+      // KINETIC: Heavy cinematic spring (mass-damped thrust on kicks/swells, zero tiny jitter)
+      const kickImpulse = hasSignal ? (audioMetrics.kickPulse * 0.085 + audioMetrics.releaseBurst * 0.065) : 0.0;
+      const swellTarget = hasSignal ? (audioMetrics.climax * 0.095 + pBass * 0.045 + kickImpulse) : 0.0;
+      const springForce = (swellTarget - audioMetrics.zoomSpring) * 26.0 - audioMetrics.zoomVel * 7.8;
+      audioMetrics.zoomVel += springForce * dt;
+      audioMetrics.zoomSpring = Math.max(-0.02, Math.min(0.18, audioMetrics.zoomSpring + audioMetrics.zoomVel * dt));
+      audioMetrics.impactZoom = audioMetrics.zoomSpring;
+    } else {
+      // MONOLITH (1) or STILL (2): Calm grounded monolith (grand slow breath only)
+      const zoomRest = hasSignal ? (audioMetrics.climax * 0.032 + audioMetrics.releaseBurst * 0.015) * (mode === 2 ? 0.25 : 1.0) : 0.0;
+      audioMetrics.zoomSpring += (zoomRest - audioMetrics.zoomSpring) * Math.min(1.0, dt * 1.6);
+      audioMetrics.zoomVel = 0.0;
+      audioMetrics.impactZoom = audioMetrics.zoomSpring;
+    }
 
     // Physical Acoustic Pressure Wavefront (propagates smoothly through 3D fluid space & mirror floor)
     audioMetrics.waveCooldown = Math.max(0.0, audioMetrics.waveCooldown - dt);
@@ -1932,6 +1977,32 @@
         )) * (mode === 2 ? 0.35 : 1.0)
       : 0.0;
     audioMetrics.shimmer += (shimTarget - audioMetrics.shimmer) * Math.min(1.0, dt * (shimTarget > audioMetrics.shimmer ? 10.0 : 4.0));
+
+    // Phase 3.20: Kick 3-Point Impact Flare, Vacuum Freeze, Dolly-Zoom FOV, Color Temp & Hall Afterglow
+    const kickTrig = hasSignal ? Math.max(audioMetrics.kickPulse, rawKickHit * 1.15) : 0.0;
+    if (kickTrig > audioMetrics.kickFlare) {
+      audioMetrics.kickFlare = Math.min(1.0, kickTrig * 1.15);
+    } else {
+      audioMetrics.kickFlare *= Math.exp(-dt * 4.4);
+    }
+
+    const vacTarget = hasSignal
+      ? Math.max(0.0, Math.min(1.0, audioMetrics.breakFreeze * 1.05 + Math.max(0.0, 0.24 - energy) * 3.2))
+      : 0.92;
+    audioMetrics.vacuumFreeze += (vacTarget - audioMetrics.vacuumFreeze) * Math.min(1.0, dt * (vacTarget > audioMetrics.vacuumFreeze ? 6.5 : 4.2));
+
+    const dollyTarget = hasSignal ? Math.min(1.0, audioMetrics.climax * 0.65 + audioMetrics.expand * 0.42 + audioMetrics.releaseBurst * 0.35) * (mode === 2 ? 0.25 : 1.0) : 0.0;
+    audioMetrics.dollyFov += (dollyTarget - audioMetrics.dollyFov) * Math.min(1.0, dt * 1.8);
+
+    const tempTarget = hasSignal ? Math.max(-1.0, Math.min(1.0, (pTreble + Math.max(0.0, audioMetrics.pitch - 0.5) * 0.8) - (pBass * 0.95))) : 0.0;
+    audioMetrics.colorTemp += (tempTarget - audioMetrics.colorTemp) * Math.min(1.0, dt * 1.6);
+
+    const glowIn = hasSignal ? Math.min(1.0, audioMetrics.climax * 0.72 + audioMetrics.kickFlare * 0.65 + audioMetrics.reverbTail * 0.55 + energy * 0.45) : 0.0;
+    if (glowIn > audioMetrics.afterglow) {
+      audioMetrics.afterglow += (glowIn - audioMetrics.afterglow) * Math.min(1.0, dt * 5.0);
+    } else {
+      audioMetrics.afterglow *= Math.exp(-dt * 0.72); // 1.4s hall reverb afterglow
+    }
 
     // Laminar flow: smooth coherent glide during sustained vocals/melodies (yields cleanly to turbulence on drops)
     const lamRaw = hasSignal
@@ -2528,6 +2599,12 @@
     uniform float uHeatHaze;
     uniform float uInhale;
     uniform float uGravity;
+    uniform float uKickFlare;
+    uniform float uVacuumFreeze;
+    uniform float uColorTemp;
+    uniform float uAfterglow;
+    uniform float uCompMode;
+    uniform vec3 uCompColor;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -2733,8 +2810,10 @@
       if (uAspect > 1.0) world.x *= uAspect;
       else world.y /= uAspect;
 
-      // Phase 3.18: Monumental grounded monolith (abolished jittery beat-scaling; grand slow breath only)
-      float scaleBreath = uClimax * 0.020 + uStageLight * 0.008;
+      // Phase 3.20: Selectable KINETIC punch vs MONOLITH calm breath
+      float scaleBreath = (uMotion < 0.5)
+        ? (uClimax * 0.036 + uKickFlare * 0.042 + uStageLight * 0.012)
+        : (uClimax * 0.018 + uStageLight * 0.008);
       float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleBreath);
       vec2 p = world / scale;
       // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
@@ -2770,54 +2849,54 @@
         reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * exp(-dist * 4.4);
       }
 
-      // Subtle obsidian horizon sheen
-      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.8, 2.0)) * uDrumHit * uClimax;
-      float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.09 + uBass * 0.05 + drumSpot * 0.22);
+      // Obsidian horizon sheen + Kick 3-Point Impact mirror flash
+      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.6, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.85);
+      float horizon = exp(-abs(p.y - baseY) * 145.0) * smoothstep(1.15, 0.12, abs(p.x)) * (0.09 + uBass * 0.06 + uKickFlare * 0.36 + drumSpot * 0.24) * (1.0 - uVacuumFreeze * 0.72);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
+      vec3 spaceHue = mix((uPreset >= 2.5) ? uAuraColor : hCol, uCompColor, uCompMode);
+      // Spectral Color Temperature Shift (warm bass <-> cool crystal treble)
+      vec3 tempTint = mix(vec3(1.10, 0.95, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
+      spaceHue *= tempTint;
 
-      // Subsurface acoustic light wave sweeping across the grounded monolith (zero jittery scaling)
-      float eyeCare = uPreset >= 4.5 ? 0.56 : (uPreset >= 3.5 ? 0.80 : 1.0);
+      // Subsurface acoustic light wave + Kick flare sweeping across the monolith (album keeps original hue even in COMP)
+      float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
       float radialP = length(p - vec2(0.0, 0.08));
-      float waveLight = (uWavePhase >= 0.0) ? exp(-pow((radialP - uWavePhase * 1.15) / 0.28, 2.0)) * uWaveAmp * 0.22 * eyeCare : 0.0;
-      float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + waveLight + uKick * 0.08 * eyeCare;
+      float waveLight = (uWavePhase >= 0.0) ? exp(-pow((radialP - uWavePhase * 1.15) / 0.28, 2.0)) * uWaveAmp * 0.26 * eyeCare : 0.0;
+      float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + waveLight + uKickFlare * 0.14 * eyeCare;
       mainCol.rgb *= stageGain;
-      reflCol.rgb *= mix(0.76, 0.76 + 0.36 * eyeCare, uStageLight) + waveLight * 0.90;
+      reflCol.rgb *= mix(0.76, 0.76 + 0.38 * eyeCare, uStageLight) + waveLight * 1.15 + uKickFlare * 0.24;
 
-      // Phase 3.19: Seamless Volumetric Fluid Mist (Ink-in-Water / Aurora Cloud, ZERO thin lines & ZERO circular clip edge)
-      vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
+      // Phase 3.20: Portrait-Visible Volumetric Fluid Mist + Kick Bloom + Vacuum Freeze Pullback + Hall Afterglow
       float vocalBreath = uVocal * uSustain;
-      vec2 mp = p - vec2(uDrumPan * 0.07, 0.08 + (uPitch - 0.48) * 0.12 - uGravity * 0.09);
-      // Inhale pulls mist slightly inward; Exhale/Climax expands it smoothly
-      mp *= (1.0 + uInhale * 0.14);
-      // Rotate mist field gently with physical orbital momentum
-      float mCos = cos(uOrbitPhase * 0.38);
-      float mSin = sin(uOrbitPhase * 0.38);
-      vec2 mr = vec2(mp.x * mCos - mp.y * mSin, mp.x * mSin + mp.y * mCos);
-      // Thermal drift upward when orbitMode is low (quiet/silk/piano)
-      mr.y -= uTime * (0.14 * (1.0 - uOrbitMode * 0.65));
-      // 2-octave continuous domain-warped curl mist (pure volumetric cloud, never lines)
+      vec2 mp = p - vec2(uDrumPan * 0.08, 0.08 + (uPitch - 0.48) * 0.14 - uGravity * 0.10);
+      // Portrait vertical reach (elongate mist cleanly along Y so vertical phone sky comes alive at 1.0x zoom)
+      vec2 mpEll = vec2(mp.x * 1.05, mp.y * 0.62) * (1.0 + uInhale * 0.16);
+      float mCos = cos(uOrbitPhase * 0.46);
+      float mSin = sin(uOrbitPhase * 0.46);
+      vec2 mr = vec2(mpEll.x * mCos - mpEll.y * mSin, mpEll.x * mSin + mpEll.y * mCos);
+      mr.y -= uTime * (0.18 * (1.0 - uOrbitMode * 0.55) * (1.0 - uVacuumFreeze * 0.88));
+      // 2-octave continuous domain-warped curl mist (pure volumetric cloud, ZERO lines)
       vec2 w1 = vec2(
-        sin(mr.y * 2.1 + uOrbitPhase * 0.65 + uTime * 0.22),
-        cos(mr.x * 1.9 - uOrbitPhase * 0.55 - uTime * 0.18)
-      ) * (0.34 + uOrbitMode * 0.26 + uHeatHaze * 0.18);
+        sin(mr.y * 2.1 + uOrbitPhase * 0.75 + uTime * 0.26),
+        cos(mr.x * 1.9 - uOrbitPhase * 0.62 - uTime * 0.22)
+      ) * (0.42 + uOrbitMode * 0.32 + uHeatHaze * 0.22);
       vec2 mr2 = mr + w1;
-      float nA = sin(mr2.x * 2.4 + mr2.y * 1.7 + uTime * 0.28) * cos(mr2.y * 2.1 - mr2.x * 1.5 - uOrbitPhase * 0.42);
-      float nB = sin(mr2.x * 4.2 - mr2.y * 3.4 - uTime * 0.36) * 0.5 + 0.5;
-      float mistCloud = smoothstep(-0.35, 0.92, nA * 0.65 + nB * 0.55);
+      float nA = sin(mr2.x * 2.3 + mr2.y * 1.8 + uTime * 0.32) * cos(mr2.y * 2.0 - mr2.x * 1.6 - uOrbitPhase * 0.48);
+      float nB = sin(mr2.x * 3.9 - mr2.y * 3.1 - uTime * 0.40) * 0.5 + 0.5;
+      float mistCloud = smoothstep(-0.32, 0.88, nA * 0.68 + nB * 0.58);
 
       // Seamless Gaussian exponential falloff into pure #030304 OLED black (ZERO circular cutoff ring)
-      float mistR2 = dot(mp, mp);
-      float mistFalloff = exp(-mistR2 * mix(1.45, 0.62, clamp(uStageLight * 0.55 + uClimax * 0.45 + uSilk * 0.35, 0.0, 1.0)));
-      // Keep obsidian mirror floor cleanly legible
-      float mistFloorFade = smoothstep(baseY - 0.55, baseY + 0.18, p.y);
-      // Compression wave illuminates & thickens the mist as it passes
-      float mistWave = (uWavePhase >= 0.0) ? exp(-pow((sqrt(mistR2) - uWavePhase * 1.25) / 0.34, 2.0)) * uWaveAmp * 0.45 : 0.0;
-      float mistStrength = (0.045 + uStageLight * 0.13 + uClimax * 0.20 + vocalBreath * 0.11 + uSilk * 0.13 + mistWave * 0.24) * eyeCare;
-      float mistVal = mistFalloff * mistFloorFade * (0.32 + mistCloud * 0.82) * mistStrength;
-      // Rich volumetric tint (slight warm/cool depth variation inside the mist)
-      vec3 mistCol = auraHue * (0.85 + nB * 0.32) * mistVal;
-      // Foreground whisper veil lightly washes across edges of the monolith during swells
-      vec3 foreVeil = mistCol * (0.14 + uClimax * 0.16) * smoothstep(0.18, 0.88, radialP);
+      float mistR2 = dot(mpEll, mpEll);
+      float mistFalloff = exp(-mistR2 * mix(1.05, 0.42, clamp(uStageLight * 0.50 + uClimax * 0.45 + uAfterglow * 0.40 + uSilk * 0.35, 0.0, 1.0)));
+      float mistFloorFade = smoothstep(baseY - 0.65, baseY + 0.14, p.y);
+      float mistWave = (uWavePhase >= 0.0) ? exp(-pow((sqrt(mistR2) - uWavePhase * 1.25) / 0.34, 2.0)) * uWaveAmp * 0.58 : 0.0;
+      float kickBloom = exp(-mistR2 * 1.65) * uKickFlare * 0.34;
+      // Vacuum Freeze pulls mist cleanly back into crisp silence during breaks!
+      float vacMask = 1.0 - uVacuumFreeze * 0.82;
+      float mistStrength = (0.095 + uStageLight * 0.22 + uClimax * 0.30 + uAfterglow * 0.18 + vocalBreath * 0.14 + uSilk * 0.18 + mistWave * 0.32 + kickBloom) * vacMask * eyeCare;
+      float mistVal = mistFalloff * mistFloorFade * (0.28 + mistCloud * 0.92) * mistStrength;
+      vec3 mistCol = spaceHue * (0.88 + nB * 0.34) * mistVal;
+      vec3 foreVeil = mistCol * (0.16 + uClimax * 0.18 + uKickFlare * 0.16) * smoothstep(0.18, 0.88, radialP);
       vec3 backMist = mistCol * (1.0 - mainCol.a * 0.88);
 
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
@@ -2894,6 +2973,14 @@
     uniform float uInhale;
     uniform float uGravity;
     uniform float uShimmer;
+    uniform float uKickFlare;
+    uniform float uVacuumFreeze;
+    uniform float uDollyFov;
+    uniform float uColorTemp;
+    uniform float uAfterglow;
+    uniform float uCompMode;
+    uniform vec3 uCompColor;
+    uniform float uPassMode;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -3007,43 +3094,53 @@
         float h4 = fract(seed * 17.37 + h1 * 0.6180339);
         float h5 = fract(seed * 53.91 + h2 * 0.3819660);
 
-        // 3 Volumetric Depth Zones: Foreground Soft Bokeh (<0.22), Mid-Focus Stardust (0.22..0.72), Deep Bokeh Cloud (>=0.72)
-        float isFore = 1.0 - step(0.22, h4);
-        float isMid  = step(0.22, h4) * (1.0 - step(0.72, h4));
+        // 3 Volumetric Depth Zones: Foreground Veil (<0.26), Mid-Focus Stardust (0.26..0.72), Deep Bokeh Cloud (>=0.72)
+        float isFore = 1.0 - step(0.26, h4);
+        float isMid  = step(0.26, h4) * (1.0 - step(0.72, h4));
         float isDeep = step(0.72, h4);
 
-        // Continuous uncorrelated 3D spherical/cylindrical scatter (impossible to form thin lines)
+        // Two-pass culling when COMP mode separates Foreground normal-alpha particles over bright covers
+        if ((uPassMode > 0.5 && uPassMode < 1.5 && isFore > 0.5) || (uPassMode > 1.5 && isFore < 0.5)) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          vAlpha = 0.0;
+          return;
+        }
+
+        // Continuous uncorrelated 3D scatter scaled for Portrait (9:20) vertical visibility at 1.0x zoom!
         float azim0 = h1 * 6.2831853;
-        float radBase = isFore * mix(0.22, 1.25, sqrt(h2))
-                      + isMid  * mix(0.46, 1.55, sqrt(h2))
-                      + isDeep * mix(0.35, 1.92, sqrt(h2));
-        float elev0 = (h3 - 0.5) * (isFore * 1.45 + isMid * 1.85 + isDeep * 2.25);
+        float portraitStretch = uAspect < 1.0 ? clamp(1.0 / max(0.45, uAspect), 1.0, 1.95) : 1.0;
+        float radBase = isFore * mix(0.14, 1.08, sqrt(h2))
+                      + isMid  * mix(0.32, 1.38, sqrt(h2))
+                      + isDeep * mix(0.28, 1.72, sqrt(h2));
+        float elev0 = (h3 - 0.5) * (isFore * 1.65 + isMid * 2.15 + isDeep * 2.55) * mix(1.0, 1.35, portraitStretch - 1.0);
 
         // Inhale (pre-drop pull) <-> Exhale (climax Z & radial expansion)
         float radScale = max(0.55, 1.0 - uInhale * 0.16 + uExpand * 0.24 + uClimax * 0.14);
         float rad = radBase * radScale;
 
-        // Mode A: Thermal Rising Drift (quiet piano / silk / high tonality)
-        float driftSpeed = (0.08 + h5 * 0.09) * (1.0 - uAirVis * 0.85);
-        float riseY = fract(h3 + uFlowTime * driftSpeed * (1.0 - uGravity * 0.45)) * 2.4 - 1.12;
+        // Mode A: Thermal Rising Drift (quiet piano / silk / high tonality) — fills full vertical sky
+        float driftSpeed = (0.10 + h5 * 0.11) * (1.0 - uAirVis * 0.88) * (1.0 - uVacuumFreeze * 0.85);
+        float riseSpan = 2.6 * mix(1.0, 1.35, portraitStretch - 1.0);
+        float riseY = fract(h3 + uFlowTime * driftSpeed * (1.0 - uGravity * 0.45)) * riseSpan - riseSpan * 0.46;
         vec3 thermalPos = vec3(
-          cos(azim0 + uTime * 0.06 * (h5 - 0.5)) * rad * 0.92 + uWindX * 0.22,
+          cos(azim0 + uTime * 0.06 * (h5 - 0.5)) * rad * 0.86 + uWindX * 0.22,
           riseY + 0.08 - uGravity * 0.18,
-          isFore * (0.26 + h5 * 0.34) + isMid * ((h5 - 0.5) * 0.52) + isDeep * (-0.34 - h5 * 0.58)
+          isFore * (0.30 + h5 * 0.34) + isMid * ((h5 - 0.5) * 0.52) + isDeep * (-0.34 - h5 * 0.58)
         );
 
-        // Mode B: Tilted 3D Orbital Cloud (strings accelerando / rhythmLock / climax)
-        // Each particle has independent angular velocity based on its own radius (Keplerian shear -> lush nebula, zero wires)
-        float keplerRate = 1.0 / (0.65 + rad * 0.72);
-        float orbAng = azim0 + uOrbitPhase * (0.55 + keplerRate * 0.85) + (h5 - 0.5) * 0.65;
-        float thickY = elev0 * (0.48 + uClimax * 0.22) - uGravity * 0.16;
-        vec3 orbFlat = vec3(cos(orbAng) * rad, thickY, sin(orbAng) * rad * 0.72);
-        // Tilt the 3D orbital plane dynamically with uOrbitTilt & vocal/drum pan
-        float ct = cos(uOrbitTilt), st = sin(uOrbitTilt);
+        // Mode B: Diagonal/Vertical Portrait-Aware 3D Orbital Cloud (Keplerian shear -> lush nebula, ZERO wires)
+        float keplerRate = 1.0 / (0.60 + rad * 0.68);
+        float orbAng = azim0 + uOrbitPhase * (0.68 + keplerRate * 0.95) + (h5 - 0.5) * 0.65;
+        float thickY = elev0 * (0.58 + uClimax * 0.22) - uGravity * 0.16;
+        vec3 orbFlat = vec3(cos(orbAng) * rad * 0.92, thickY, sin(orbAng) * rad * 0.78);
+        // Stronger diagonal tilt on portrait screens so sweeping flow crosses top & bottom sky visibly at 1.0x!
+        float effTilt = uOrbitTilt + (uAspect < 1.0 ? 0.38 * uOrbitDir : 0.0);
+        float ct = cos(effTilt), st = sin(effTilt);
         vec3 orbPos = vec3(
           orbFlat.x * ct - orbFlat.y * st,
-          orbFlat.x * st + orbFlat.y * ct + 0.08 + (uPitch - 0.48) * 0.20,
-          orbFlat.z + isFore * 0.32 - isDeep * 0.42
+          (orbFlat.x * st + orbFlat.y * ct) * mix(1.0, 1.24, portraitStretch - 1.0) + 0.08 + (uPitch - 0.48) * 0.22,
+          orbFlat.z + isFore * 0.36 - isDeep * 0.44
         );
 
         // Smoothly interpolate between Thermal Drift and Tilted Orbital Cloud
@@ -3059,8 +3156,9 @@
         float curlAmp = (0.08 + uLaminar * 0.09 + uTurbulence * 0.22 + uSilk * 0.10) * (1.0 - uAirVis * 0.55);
         cloudPos += curlVec * curlAmp;
 
-        // Z-Depth expansion on orchestral crescendos (expands toward & away from viewer rather than off-screen)
-        cloudPos.z *= (1.0 + uExpand * 0.38 + uClimax * 0.26);
+        // Z-Depth expansion on orchestral crescendos + Kick 3-Point Impact forward Z-push
+        cloudPos.z *= (1.0 + uExpand * 0.42 + uClimax * 0.30);
+        cloudPos.z += uKickFlare * (0.28 + isFore * 0.20);
 
         // Physical Acoustic Pressure Wavefront (compression wave sweeping outward & forward in Z)
         float waveBoost = 0.0;
@@ -3093,13 +3191,20 @@
         // Density clump modulation so cloud feels like real mist/nebula with denser & sparser pockets
         float clumpMod = 0.58 + 0.48 * sin(cq.x * 1.4 + cq.y * 1.2);
         // Foreground bokeh stays delicately translucent so artwork stays crisp
-        float foreTrans = mix(1.0, 0.42 + uClimax * 0.18, isFore);
-        float dynVis = mix(0.20, 1.28, clamp(uStageLight * 0.65 + uExpand * 0.42 + uLaminar * 0.34 + uSilk * 0.44 + waveBoost * 0.55 + uSnare * 0.36 + uShimmer * 0.28, 0.0, 1.0));
+        float foreTrans = mix(1.0, mix(0.54 + uClimax * 0.20, 0.88, uCompMode), isFore);
+        float vacDim = mix(1.0, 0.48, uVacuumFreeze);
+        float dynVis = mix(0.28, 1.38, clamp(uStageLight * 0.60 + uExpand * 0.40 + uAfterglow * 0.42 + uKickFlare * 0.58 + uLaminar * 0.34 + uSilk * 0.44 + waveBoost * 0.55 + uSnare * 0.36 + uShimmer * 0.32, 0.0, 1.0)) * vacDim;
         float twinkle = pow(0.5 + 0.5 * sin(uTime * (3.2 + h2 * 5.4) + seed * 61.0), 3.0);
         layerSparkAdd = twinkle * step(0.86, h5) * (1.0 - vBokeh * 0.75) * (uTurbulence * 0.85 + uSnare * 0.85 + uPluck * 0.70 + uShimmer * 0.80);
         flowAlphaMul = clamp(mirrorClean * seamlessFade * clumpMod * foreTrans * dynVis * (1.0 - vBokeh * 0.32), 0.0, 1.28);
       } else {
-        // ANCHORED SPECIMEN CORE (64%): Calm, monumental & grounded (zero jittery beat-scaling)
+        if (uPassMode > 1.5) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          vAlpha = 0.0;
+          return;
+        }
+        // ANCHORED SPECIMEN CORE (64%): KINETIC punch vs MONOLITH grounded
         float phase = uTime * (0.38 + seed * 0.28) + seed * 6.28318;
         float idleScale = uMotion > 1.5 ? 0.18 : 0.55;
         float idleAmp = (layer > 2.5 ? 0.010 : 0.0018) * idleScale;
@@ -3134,8 +3239,9 @@
       vec3 nY = vec3(aNormal.x * cy + aNormal.z * sy, aNormal.y, -aNormal.x * sy + aNormal.z * cy);
       vec3 nRot = normalize(vec3(nY.x, nY.y * cx - nY.z * sx, nY.y * sx + nY.z * cx));
 
-      float camDist = 2.35 / max(0.45, uZoom);
-      float invZ = 1.65 / max(0.45, camDist - pRot.z);
+      float dollyShift = (isSpatial > 0.5) ? (-uDollyFov * 0.38) : 0.0;
+      float camDist = max(0.85, 2.35 / max(0.45, uZoom) + dollyShift);
+      float invZ = (1.65 + (isSpatial > 0.5 ? uDollyFov * 0.22 : 0.0)) / max(0.45, camDist - pRot.z);
 
       vec2 proj = pRot.xy * invZ;
       if (uAspect > 1.0) proj.x /= uAspect;
@@ -3171,7 +3277,14 @@
         : mix(1.65 + isChroma * 0.25, 3.2 + isChroma * 0.45, max(isFlash, step(0.25, vSpark)));
       gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
 
-      vColor = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
+      vec3 baseMineral = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
+      if (isSpatial > 0.5) {
+        vec3 tempTint = mix(vec3(1.10, 0.94, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
+        vec3 compTint = mix(uCompColor * (0.78 + colData.a * 0.42), vec3(1.0), vSpark * 0.28);
+        vColor = mix(baseMineral, compTint, uCompMode * 0.90) * tempTint;
+      } else {
+        vColor = baseMineral;
+      }
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
       float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
       float sparkAlphaAdd = vSpark * (0.46 + isChroma * 0.24);
@@ -3327,7 +3440,13 @@
       uOrbitMode: gl.getUniformLocation(reliefProg, 'uOrbitMode'),
       uHeatHaze: gl.getUniformLocation(reliefProg, 'uHeatHaze'),
       uInhale: gl.getUniformLocation(reliefProg, 'uInhale'),
-      uGravity: gl.getUniformLocation(reliefProg, 'uGravity')
+      uGravity: gl.getUniformLocation(reliefProg, 'uGravity'),
+      uKickFlare: gl.getUniformLocation(reliefProg, 'uKickFlare'),
+      uVacuumFreeze: gl.getUniformLocation(reliefProg, 'uVacuumFreeze'),
+      uColorTemp: gl.getUniformLocation(reliefProg, 'uColorTemp'),
+      uAfterglow: gl.getUniformLocation(reliefProg, 'uAfterglow'),
+      uCompMode: gl.getUniformLocation(reliefProg, 'uCompMode'),
+      uCompColor: gl.getUniformLocation(reliefProg, 'uCompColor')
     };
 
     pLocs = {
@@ -3389,7 +3508,15 @@
       uAirVis: gl.getUniformLocation(pointProg, 'uAirVis'),
       uInhale: gl.getUniformLocation(pointProg, 'uInhale'),
       uGravity: gl.getUniformLocation(pointProg, 'uGravity'),
-      uShimmer: gl.getUniformLocation(pointProg, 'uShimmer')
+      uShimmer: gl.getUniformLocation(pointProg, 'uShimmer'),
+      uKickFlare: gl.getUniformLocation(pointProg, 'uKickFlare'),
+      uVacuumFreeze: gl.getUniformLocation(pointProg, 'uVacuumFreeze'),
+      uDollyFov: gl.getUniformLocation(pointProg, 'uDollyFov'),
+      uColorTemp: gl.getUniformLocation(pointProg, 'uColorTemp'),
+      uAfterglow: gl.getUniformLocation(pointProg, 'uAfterglow'),
+      uCompMode: gl.getUniformLocation(pointProg, 'uCompMode'),
+      uCompColor: gl.getUniformLocation(pointProg, 'uCompColor'),
+      uPassMode: gl.getUniformLocation(pointProg, 'uPassMode')
     };
 
     quadVbo = gl.createBuffer();
@@ -3545,8 +3672,15 @@
     gl.uniform1f(rLocs.uOrbitPhase, audioMetrics.orbitPhase);
     gl.uniform1f(rLocs.uOrbitMode, audioMetrics.orbitMode);
     gl.uniform1f(rLocs.uHeatHaze, audioMetrics.heatHaze);
+    const compRgb = computeSplitCompColor(state.auraColor);
     gl.uniform1f(rLocs.uInhale, audioMetrics.inhale);
     gl.uniform1f(rLocs.uGravity, audioMetrics.gravity);
+    gl.uniform1f(rLocs.uKickFlare, audioMetrics.kickFlare);
+    gl.uniform1f(rLocs.uVacuumFreeze, audioMetrics.vacuumFreeze);
+    gl.uniform1f(rLocs.uColorTemp, audioMetrics.colorTemp);
+    gl.uniform1f(rLocs.uAfterglow, audioMetrics.afterglow);
+    gl.uniform1f(rLocs.uCompMode, state.compMode ? 1.0 : 0.0);
+    gl.uniform3f(rLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -3613,7 +3747,27 @@
       gl.uniform1f(pLocs.uInhale, audioMetrics.inhale);
       gl.uniform1f(pLocs.uGravity, audioMetrics.gravity);
       gl.uniform1f(pLocs.uShimmer, audioMetrics.shimmer);
-      gl.drawArrays(gl.POINTS, 0, activePointCount);
+      gl.uniform1f(pLocs.uKickFlare, audioMetrics.kickFlare);
+      gl.uniform1f(pLocs.uVacuumFreeze, audioMetrics.vacuumFreeze);
+      gl.uniform1f(pLocs.uDollyFov, audioMetrics.dollyFov);
+      gl.uniform1f(pLocs.uColorTemp, audioMetrics.colorTemp);
+      gl.uniform1f(pLocs.uAfterglow, audioMetrics.afterglow);
+      gl.uniform1f(pLocs.uCompMode, state.compMode ? 1.0 : 0.0);
+      gl.uniform3f(pLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
+      if (state.compMode) {
+        // Pass 1: Core + Mid + Deep (Additive glow)
+        gl.uniform1f(pLocs.uPassMode, 1.0);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.drawArrays(gl.POINTS, 0, activePointCount);
+        // Pass 2: Foreground Veil (Normal alpha blend so complementary particles stay vivid over bright white/yellow covers!)
+        gl.uniform1f(pLocs.uPassMode, 2.0);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.POINTS, 0, activePointCount);
+      } else {
+        gl.uniform1f(pLocs.uPassMode, 0.0);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.drawArrays(gl.POINTS, 0, activePointCount);
+      }
     }
   }
 
@@ -3679,6 +3833,7 @@
     tierText.textContent = (TIERS[state.tierIdx] / 1000) + 'K';
     motionText.textContent = MOTION_MODES[state.motionMode];
     btnBgCut.classList.toggle('is-active', state.bgCut);
+    btnComp.classList.toggle('is-active', state.compMode);
 
     trackTitle.textContent = state.audioTitle || state.specimenName;
     trackSub.textContent = PRESET_NAMES[state.preset];
@@ -4284,6 +4439,14 @@
     if (state.hasUserImage && state.lastImageBitmap) sampleImageToHybrid(state.lastImageBitmap, TIERS[state.tierIdx]);
   });
 
+  btnComp.addEventListener('click', () => {
+    haptic(6);
+    state.compMode = !state.compMode;
+    syncUIState();
+    savePrefsToIDB();
+    showToast(state.compMode ? 'Space · COMP (補色)' : 'Space · SYNC (同調)');
+  });
+
   btnMotion.addEventListener('click', () => {
     haptic(6);
     state.motionMode = (state.motionMode + 1) % MOTION_MODES.length;
@@ -4386,6 +4549,7 @@
         if (typeof prefs.motionMode === 'number') state.motionMode = prefs.motionMode % MOTION_MODES.length;
         if (typeof prefs.tierIdx === 'number') state.tierIdx = prefs.tierIdx % TIERS.length;
         if (typeof prefs.bgCut === 'boolean') state.bgCut = prefs.bgCut;
+        if (typeof prefs.compMode === 'boolean') state.compMode = prefs.compMode;
         if (typeof prefs.lum === 'number') state.lum = Math.max(0.25, prefs.lum);
         if (typeof prefs.den === 'number') state.den = prefs.den;
         if (typeof prefs.sen === 'number') state.sen = prefs.sen;
