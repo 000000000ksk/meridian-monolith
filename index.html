@@ -1336,7 +1336,7 @@
     // Phase 3.18: Physical Acoustic Pressure Wavefront
     wavePhase: -1.0, waveAmp: 0.0, waveCooldown: 0.0,
     // Phase 3.19: Physical Momentum, Acoustic Suspension, 3D Orbital Shift & Air Tremor
-    angularVel: 0.14, orbitPhase: 0.0, airViscosity: 0.18,
+    angularVel: 0.14, orbitPhase: 0.0, airViscosity: 0.18, tempoNorm: 0.35,
     orbitMode: 0.30, orbitTilt: 0.22, orbitDir: 1.0, orbitDirTarget: 1.0, dirFlipCooldown: 0.0,
     inhale: 0.0, gravity: 0.0, heatHaze: 0.0, shimmer: 0.0,
     // Phase 3.20: Kick 3-Point Impact, Vacuum Freeze, Dolly-Zoom FOV, Color Temp & Hall Afterglow
@@ -1925,15 +1925,29 @@
       : 0.78;
     audioMetrics.airViscosity += (viscTarget - audioMetrics.airViscosity) * Math.min(1.0, dt * (viscTarget > audioMetrics.airViscosity ? 7.2 : 3.2));
 
-    // Angular momentum (accelerando on rising energy/rhythm, inertial glide on decay, brake on silence/breaks)
+    // Phase 3.24: BPM/Tempo-synced rotational velocity with soft ceiling cap, beat-head torque & celestial flywheel inertia
+    const bpmRatio = Math.max(0.55, Math.min(2.15, audioMetrics.estBpm / 108.0));
+    const confTempo = 1.0 + (bpmRatio - 1.0) * Math.max(0.38, audioMetrics.bpmConf);
+    const ostinatoBoost = Math.max(0.0, Math.min(0.46, (audioMetrics.strikeRate - 0.82) * 0.36));
+    const rawTempoMul = confTempo + ostinatoBoost;
+    // Soft tanh ceiling cap: ballad ~0.78x | mid ~1.22x | fast/accelerando capped safely at ~2.0x (never dizzying)
+    const cappedTempoMul = 0.68 + 1.38 * Math.tanh((rawTempoMul - 0.55) * 0.78);
+    const targetTempoNorm = hasSignal ? Math.max(0.0, Math.min(1.0, (cappedTempoMul - 0.72) / 1.25)) : 0.12;
+    audioMetrics.tempoNorm += (targetTempoNorm - audioMetrics.tempoNorm) * Math.min(1.0, dt * 1.8);
+
     const impulseAccel = hasSignal
-      ? (audioMetrics.snarePulse * 0.42 + audioMetrics.pluck * 0.34 + audioMetrics.attackSlope * 0.28 + energySlope * 0.65)
+      ? (audioMetrics.snarePulse * 0.36 + audioMetrics.pluck * 0.28 + audioMetrics.attackSlope * 0.24 + energySlope * 0.55)
       : 0.0;
-    // Phase 3.22: Graceful ~1/3.5x slow-motion pacing (zero frantic snowstorm) + near-zero speed in STILL
-    const targetAngVel = hasSignal
-      ? (0.045 + audioMetrics.climax * 0.24 + audioMetrics.rhythmLock * 0.11 + audioMetrics.turbulence * 0.15 + impulseAccel * 0.22) * (1.0 - audioMetrics.airViscosity * 0.90) * (mode === 2 ? 0.04 : 1.0)
-      : (mode === 2 ? 0.002 : 0.014);
-    const accelRate = targetAngVel > audioMetrics.angularVel ? 3.8 : (0.75 + audioMetrics.airViscosity * 4.2);
+    // Tactile beat-head torque push (decays smoothly between beats)
+    const beatTorque = hasSignal
+      ? (audioMetrics.beatPulse * 0.15 + audioMetrics.kickFlare * 0.20 + audioMetrics.snarePulse * 0.09) * (1.0 - audioMetrics.airViscosity * 0.68)
+      : 0.0;
+    const rawTargetVel = hasSignal
+      ? ((0.068 + audioMetrics.climax * 0.22 + audioMetrics.rhythmLock * 0.12 + audioMetrics.turbulence * 0.12 + impulseAccel * 0.16) * cappedTempoMul + beatTorque) * (1.0 - audioMetrics.airViscosity * 0.86) * (mode === 2 ? 0.04 : 1.0)
+      : (mode === 2 ? 0.002 : 0.016);
+    const targetAngVel = Math.min(0.92, rawTargetVel);
+    // Responsive spin-up, graceful celestial flywheel coasting on drop/silence
+    const accelRate = targetAngVel > audioMetrics.angularVel ? 4.2 : (0.48 + audioMetrics.airViscosity * 1.45);
     audioMetrics.angularVel += (targetAngVel - audioMetrics.angularVel) * Math.min(1.0, dt * accelRate);
 
     // Tidal orbital direction reversal on major phrasing turns (majestic, never jittery)
@@ -2967,6 +2981,7 @@
     uniform vec3 uCompColor;
     uniform float uPassMode;
     uniform vec3 uModeW;
+    uniform float uTempoNorm;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -3099,18 +3114,19 @@
 
         // -----------------------------------------------------------------
         // FORM 0: PULSE — High-Density 3D Spiral Galaxy (2 Grand-Design Logarithmic Arms + Dust Lanes)
-        // Tilted ~60 deg around the album core; outward density wave sweeps arms on kicks/swells
+        // BPM/tempo-synced differential Keplerian rotation + spiral tightening + outward kick density wave
         // -----------------------------------------------------------------
         float armIdx = floor(h5 * 2.0);
         float armBaseAng = armIdx * 3.14159265;
         float rNorm = pow(h1, 0.76);
         float galR = (0.36 + rNorm * (0.78 + energyOpen * 0.14 + uKickFlare * 0.08)) * (1.0 - uInhale * 0.08);
-        // Logarithmic spiral winding with broad Gaussian arm cross-section (dense arms + crisp dark dust lanes)
-        float spiralTwist = 2.65 * log(1.0 + rNorm * 3.4);
+        // Logarithmic spiral winding tightens subtly with tempo; inner core spins faster than outer rim
+        float spiralTwist = (2.55 + uTempoNorm * 0.45) * log(1.0 + rNorm * 3.4);
         float gArm = (h2 + h3 - 1.0); // Triangular/Gaussian-like concentration [-1..1]
-        float armWidth = 0.24 + rNorm * 0.34;
+        float armWidth = (0.24 + rNorm * 0.34) * (1.0 - uClimax * 0.10);
         float starCluster = sin(rNorm * 8.5 + h6 * 6.2831853) * 0.038;
-        float galAng = armBaseAng + spiralTwist + gArm * armWidth + uOrbitPhase * 0.36 + slowT * 0.18;
+        float keplerDiff = 1.0 + (1.0 - rNorm) * (0.28 + uTempoNorm * 0.22);
+        float galAng = armBaseAng + spiralTwist + gArm * armWidth + uOrbitPhase * (0.44 * keplerDiff) + slowT * 0.14;
         // Galactic bulge near core tapering to a sleek disk outward
         float diskThick = (h6 - 0.5) * (0.14 * (1.0 - rNorm * 0.54) + 0.036);
         float pulseWaveEnv = 0.0;
@@ -3135,16 +3151,16 @@
         if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.14;
 
         // -----------------------------------------------------------------
-        // FORM 1: ORBIT — High-Density Double-Ring 3D Planetary Halo
-        // Dense Gaussian inner main ring (72%) + soft outer companion ring (28%) with Cassini gap
+        // FORM 1: ORBIT — High-Density Double-Ring 3D Planetary Halo (Astrolabe Counter-Motion)
+        // Dense Gaussian inner main ring (72%, BPM-synced) + outer companion ring (28%, stately counter-drift)
         // -----------------------------------------------------------------
         float isOuterRing = step(0.72, h5);
-        float ringAng = h1 * 6.2831853 + uOrbitPhase * mix(0.40, 0.28, isOuterRing) + (h6 - 0.5) * 0.18;
+        float ringAng = h1 * 6.2831853 + mix(uOrbitPhase * 0.48, -uOrbitPhase * 0.18 - slowT * 0.08, isOuterRing) + (h6 - 0.5) * 0.18;
         float gRing = (h2 + h3 - 1.0); // Dense Gaussian-like core concentration
         float baseMajorR = mix(0.72, 0.98, isOuterRing);
         float majorR = (baseMajorR + energyOpen * 0.15 + uClimax * 0.07) * (1.0 - uInhale * 0.09);
         float bandSpread = mix(0.088, 0.115, isOuterRing) * (0.88 + energyOpen * 0.26);
-        float ringUndul = sin(ringAng * 2.0 - slowT * 0.65) * (0.032 + uClimax * 0.042);
+        float ringUndul = sin(ringAng * 2.0 - slowT * mix(0.65, -0.45, isOuterRing)) * (0.032 + uClimax * 0.042);
         float rTot = majorR + gRing * bandSpread;
         float ringThickY = (h6 - 0.5) * mix(0.068, 0.092, isOuterRing) + ringUndul;
         vec3 torLocal = vec3(
@@ -3194,10 +3210,12 @@
         // - STILL fades out ~78% of spatial particles so only a whisper-quiet contour halo remains
         float stillKeep = step(0.78, h5);
         float stillVis = stillKeep * (0.28 + 0.22 * breathe + energyOpen * 0.24);
-        // - PULSE highlights spiral arm spines, galactic core bulge, and outward kick density waves
-        float armSpine = exp(-pow(gArm * 1.48, 2.0));
+        // - PULSE sharpens spiral arm spine vs. jet-black dust-lane contrast during climaxes (no white-out)
+        float spineTight = 1.48 + uClimax * 0.65;
+        float armSpine = exp(-pow(gArm * spineTight, 2.0));
         float coreBulge = exp(-rNorm * 1.15) * 0.42;
-        float pulseGalGlow = 0.44 + armSpine * 0.56 + coreBulge + pulseWaveEnv * 0.78 + uKickFlare * 0.38;
+        float dustLaneFloor = 0.38 - uClimax * 0.08;
+        float pulseGalGlow = dustLaneFloor + armSpine * (0.58 + uClimax * 0.42) + coreBulge + pulseWaveEnv * 0.78 + uKickFlare * 0.38;
         float pulseVis = (0.38 + energyOpen * 0.60) * pulseGalGlow;
         // - ORBIT highlights dense inner main ring + delicate outer companion ring
         float ringSpine = exp(-pow(gRing * 1.75, 2.0));
@@ -3531,7 +3549,8 @@
       uCompMode: gl.getUniformLocation(pointProg, 'uCompMode'),
       uCompColor: gl.getUniformLocation(pointProg, 'uCompColor'),
       uPassMode: gl.getUniformLocation(pointProg, 'uPassMode'),
-      uModeW: gl.getUniformLocation(pointProg, 'uModeW')
+      uModeW: gl.getUniformLocation(pointProg, 'uModeW'),
+      uTempoNorm: gl.getUniformLocation(pointProg, 'uTempoNorm')
     };
 
     quadVbo = gl.createBuffer();
@@ -3772,6 +3791,7 @@
       gl.uniform1f(pLocs.uCompMode, state.compMode ? 1.0 : 0.0);
       gl.uniform3f(pLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
       gl.uniform3f(pLocs.uModeW, state.modeWeights[0], state.modeWeights[1], state.modeWeights[2]);
+      gl.uniform1f(pLocs.uTempoNorm, audioMetrics.tempoNorm);
       if (state.compMode) {
         // Pass 1: Core + Mid + Deep (Additive glow)
         gl.uniform1f(pLocs.uPassMode, 1.0);
