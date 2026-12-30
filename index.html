@@ -995,7 +995,9 @@
     drumPan: 0.0, drumHit: 0.0, drumSide: 1.0,
     vocalPan: 0.0, vocalSweepPhase: 0.0,
     highPan: 0.0, highSpark: 0.0,
-    windX: 0.22, windVelX: 0.0
+    windX: 0.22, windVelX: 0.0,
+    // Phase 3.11: Fluid Regime Phase-Transition (Quiet Grains -> Laminar -> Turbulence) & Dynamic Contrast
+    laminar: 0.0, turbulence: 0.0, quietGate: 0.0, impactZoom: 0.0
   };
 
   function ensureAudioContext() {
@@ -1137,10 +1139,10 @@
       const rawMid = avgBand(fftBuf, binHz, maxBin, 160, 2200);
       const rawTreble = avgBand(fftBuf, binHz, maxBin, 2200, 12000);
       const rawVocal = avgBand(fftBuf, binHz, maxBin, 350, 2800);
-      audioMetrics.peakBass = Math.max(rawBass, audioMetrics.peakBass * 0.994, 0.14);
-      audioMetrics.peakMid = Math.max(rawMid, audioMetrics.peakMid * 0.994, 0.12);
-      audioMetrics.peakTreble = Math.max(rawTreble, audioMetrics.peakTreble * 0.994, 0.08);
-      audioMetrics.peakVocal = Math.max(rawVocal, audioMetrics.peakVocal * 0.994, 0.11);
+      audioMetrics.peakBass = Math.max(rawBass, audioMetrics.peakBass * 0.9965, 0.24);
+      audioMetrics.peakMid = Math.max(rawMid, audioMetrics.peakMid * 0.9965, 0.22);
+      audioMetrics.peakTreble = Math.max(rawTreble, audioMetrics.peakTreble * 0.9965, 0.16);
+      audioMetrics.peakVocal = Math.max(rawVocal, audioMetrics.peakVocal * 0.9965, 0.20);
       nBass = Math.min(1.0, (rawBass / audioMetrics.peakBass) * sens);
       nMid = Math.min(1.0, (rawMid / audioMetrics.peakMid) * sens);
       nTreble = Math.min(1.0, (rawTreble / audioMetrics.peakTreble) * sens);
@@ -1394,14 +1396,41 @@
     }
     audioMetrics.highSpark *= Math.exp(-dt * 4.2);
 
-    // Organic, Non-Cyclic Airflow Clock (eliminates artificial 4/4 pumping rings on waltz/ballad/vocal tracks)
+    // Phase 3.11: True Quiet-vs-Loud Gate & Fluid Phase Transition (Grains -> Laminar -> Turbulence)
+    const rawEnergy = nBass * 0.44 + nMid * 0.36 + nTreble * 0.20;
+    const qTarget = hasSignal ? Math.max(0.0, Math.min(1.0, (rawEnergy - 0.13) / 0.30)) : 0.0;
+    audioMetrics.quietGate += (qTarget - audioMetrics.quietGate) * Math.min(1.0, dt * (qTarget > audioMetrics.quietGate ? 3.8 : 1.9));
+
+    // Virtual Reynolds number: surges into 3D curl turbulence on drops, climaxes & heavy percussion
+    const turbRaw = hasSignal
+      ? Math.max(0.0, Math.min(1.0,
+          audioMetrics.climax * 0.72 +
+          audioMetrics.drumHit * (0.28 + audioMetrics.relPeak * 0.45) +
+          Math.max(0.0, rawEnergy - 0.56) * 1.15
+        )) * (mode === 2 ? 0.42 : 1.0)
+      : 0.0;
+    audioMetrics.turbulence += (turbRaw - audioMetrics.turbulence) * Math.min(1.0, dt * (turbRaw > audioMetrics.turbulence ? 5.2 : 1.25));
+
+    // Laminar flow: smooth coherent glide during sustained vocals/melodies (yields cleanly to turbulence on drops)
+    const lamRaw = hasSignal
+      ? Math.max(0.0, Math.min(1.0, (audioMetrics.sustain * 0.85 + audioMetrics.vocal * 0.38) * audioMetrics.quietGate * (1.0 - audioMetrics.turbulence * 0.55)))
+      : 0.0;
+    audioMetrics.laminar += (lamRaw - audioMetrics.laminar) * Math.min(1.0, dt * (lamRaw > audioMetrics.laminar ? 3.4 : 1.8));
+
+    // Dynamic Camera Impact Zoom Breathing (gives unmistakable physical punch on drops & climaxes)
+    const zoomTarget = hasSignal
+      ? (audioMetrics.climax * 0.058 + audioMetrics.drumHit * audioMetrics.relPeak * 0.052) * (mode === 2 ? 0.35 : 1.0)
+      : 0.0;
+    audioMetrics.impactZoom += (zoomTarget - audioMetrics.impactZoom) * Math.min(1.0, dt * (zoomTarget > audioMetrics.impactZoom ? 8.0 : 2.1));
+
+    // Fluid advection clock: near-still when quiet, smooth glide in laminar, rapid surge in turbulence
     let flowSpeed;
     if (mode === 0) {
-      flowSpeed = 0.14 + audioMetrics.vocal * 0.24 + audioMetrics.sustain * 0.28 + audioMetrics.drumHit * 0.18 + Math.abs(audioMetrics.windX) * 0.12;
+      flowSpeed = 0.03 + audioMetrics.laminar * 0.34 + audioMetrics.turbulence * 0.68 + audioMetrics.drumHit * 0.16;
     } else if (mode === 1) {
-      flowSpeed = 0.11 + audioMetrics.vocal * 0.20 + audioMetrics.sustain * 0.26 + audioMetrics.mid * 0.14;
+      flowSpeed = 0.03 + audioMetrics.laminar * 0.28 + audioMetrics.turbulence * 0.48;
     } else {
-      flowSpeed = 0.03 + audioMetrics.sustain * 0.20 + audioMetrics.onset * 0.18 + audioMetrics.vocal * 0.12;
+      flowSpeed = 0.015 + audioMetrics.laminar * 0.22 + audioMetrics.turbulence * 0.28;
     }
     audioMetrics.flowTime += dt * flowSpeed;
 
@@ -2109,9 +2138,9 @@
         reflCol = evalReflection(rp, tiltShift) * exp(-dist * 4.4);
       }
 
-      // Obsidian horizon sheen + localized lower-layer drum floor pulse
-      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.8, 2.0)) * uDrumHit;
-      float horizon = exp(-abs(p.y - baseY) * 145.0) * smoothstep(0.98, 0.12, abs(p.x)) * (0.14 + uBass * 0.07 + drumSpot * 0.28);
+      // Subtle obsidian horizon sheen (clean during quiet sections; brief floor pulse only on heavy drops)
+      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.8, 2.0)) * uDrumHit * uClimax;
+      float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.10 + uBass * 0.05 + drumSpot * 0.24);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
 
       // Subtle deep backlight aura: breathes softly on sustained vocals & expands cleanly during climaxes
@@ -2170,6 +2199,10 @@
     uniform float uHighPan;
     uniform float uHighSpark;
     uniform float uWindX;
+    uniform float uLaminar;
+    uniform float uTurbulence;
+    uniform float uQuietGate;
+    uniform float uClimax;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2198,13 +2231,15 @@
         vec3 cPlat = vec3(0.99, 0.97, 0.93);
         return mix(cSilv, cPlat, clamp(glint * 0.92 + edge * 0.28, 0.0, 1.0));
       } else {
-        // CHROMA VIVID: Super-vivid primary-color luminous grains with white-hot pinpoint core
+        // CHROMA VIVID: Pure, deeply saturated artwork hues (suppresses white washout so fluid glows with true cover colors)
         float maxC = max(srcRgb.r, max(srcRgb.g, srcRgb.b));
         float minC = min(srcRgb.r, min(srcRgb.g, srcRgb.b));
         float sat = (maxC - minC) / max(maxC, 0.001);
-        vec3 purePrimary = mix(vec3(1.0), clamp(srcRgb / max(maxC, 0.001), 0.0, 1.0), smoothstep(0.04, 0.30, sat));
-        vec3 glowCol = mix(srcRgb * 1.50, purePrimary * (1.22 + uOnset * 0.32 + uBass * 0.18), 0.76);
-        return mix(glowCol, vec3(1.0), clamp(glint * 0.42, 0.0, 0.50));
+        vec3 normHue = clamp(srcRgb / max(maxC, 0.001), 0.0, 1.0);
+        // Push saturation cleanly; keep genuinely bright neutrals warm-tinted rather than flat chalky white
+        vec3 chromaHue = mix(srcRgb * 1.18, pow(normHue, vec3(0.86)) * (1.16 + uClimax * 0.22 + uTurbulence * 0.18), smoothstep(0.03, 0.24, sat));
+        vec3 glowCol = mix(srcRgb * 1.28, chromaHue, 0.84);
+        return mix(glowCol, vec3(1.0), clamp(glint * 0.16, 0.0, 0.22));
       }
     }
 
@@ -2253,144 +2288,104 @@
         colData = aColTo;
       }
 
-      // Phase 3.10: Pure-Point Massive Wind Strata (Zero Lines / Ultra-Dense Fine Mineral Dust)
-      // 0.00..0.62: Anchored Specimen Core | 0.62..0.72: Lower Ground Dust Surge (Drum/Bass)
-      // 0.72..0.91: Mid Multi-Veil Wind Strata (Vocal/Sustain) | 0.91..1.00: Upper Milky-Way Mist (Highs)
-      float isLowerDrum = step(0.62, seed) * (1.0 - step(0.72, seed));
-      float isMidVocal  = step(0.72, seed) * (1.0 - step(0.91, seed));
-      float isUpperHigh = step(0.91, seed);
-      float isSpatial   = step(0.62, seed);
-
+      // Phase 3.11: Unified Fluid Phase-Transition (Quiet Grains -> Laminar Flow -> 3D Curl Turbulence)
+      // Zero bottom horizontal lines; mirror floor stays serene. 64% Crisp Specimen Core | 36% Fluid Dust Field
+      float isSpatial = step(0.64, seed);
       float flowAlphaMul = 1.0;
       float layerSparkAdd = 0.0;
       float vocalBreath = uVocal * uSustain;
       vFlow = isSpatial;
       vFlowAng = 0.0;
 
-      if (isLowerDrum > 0.5) {
-        // LAYER 1 (Lower / Ground Dust Surge): Dense snowdrift-like fine sand sweeping across the obsidian floor
-        float h1 = fract(seed * 53.71);
-        float h2 = fract(seed * 91.37);
-        float h3 = fract(seed * 27.19);
-        float h4 = fract(seed * 13.43);
-        // Continuous horizontal drift pushed by wind + drum impacts
-        float windDir = uWindX >= 0.0 ? 1.0 : -1.0;
-        float driftU = fract(h1 + uFlowTime * (0.28 + h4 * 0.24) * (0.45 + abs(uWindX) * 0.85) * windDir);
-        float gx = (driftU - 0.5) * 2.55;
-        // Core-dense concentration along an undulating low-ground dust wave
-        float lat = (h2 - 0.5) * 2.0;
-        float denseLat = lat * abs(lat);
-        float waveCrest = -0.76 + sin(gx * 2.8 - uTime * 1.9 + uDrumPan * 2.2) * (0.045 + uBass * 0.055);
-        // Localized billow lift near the drum pan position on impact
-        float panProx = exp(-pow((gx - uDrumPan * 0.78) * 1.55, 2.0));
-        float billowLift = panProx * uDrumHit * (0.14 + h3 * 0.16);
-        float gy = waveCrest + denseLat * (0.13 + panProx * uDrumHit * 0.10) + billowLift;
-        float gz = 0.10 + (h3 - 0.5) * 0.24 + sin(gx * 2.2 + h4 * 6.283) * 0.08;
-        pos = vec3(gx, gy, gz);
-        // Dense luminous core along the wave spine, wispy mist at edges
-        float spineDens = exp(-abs(lat) * 2.2);
-        float edgeFade = smoothstep(1.28, 0.72, abs(gx));
-        float drumEnergy = 0.20 + uBass * 0.55 + uDrumHit * (0.55 + panProx * 1.15);
-        layerSparkAdd = panProx * uDrumHit * step(0.84, h4) * 0.85;
-        flowAlphaMul = clamp(spineDens * edgeFade * drumEnergy * 1.48, 0.0, 1.35);
-      } else if (isMidVocal > 0.5) {
-        // LAYER 2 (Mid / Massive Wind Strata): 3 coherent undulating silk-like dust veils sweeping across the stage
+      if (isSpatial > 0.5) {
         float h1 = fract(seed * 19.31);
-        float h2 = fract(seed * 7.13);
-        float h3 = fract(seed * 41.73);
-        float h4 = fract(seed * 61.17);
-        // Assign into 3 overlapping coherent wind ribbons (strata 0, 1, 2)
-        float bandId = floor(h4 * 3.0);
-        float bandPhase = bandId * 2.09439;
-        float dirSign = (uWindX + uVocalPan * 0.55) >= 0.0 ? 1.0 : -1.0;
-        float speed = (0.16 + h1 * 0.14 + uSustain * 0.12) * (uMotion > 1.5 ? 0.55 : 1.0);
-        float uStream = fract(h2 + uFlowTime * speed * dirSign);
-        float wx = (uStream - 0.5) * 2.85;
-
-        // Smooth 3D wind-veil spine undulating with pitch elevation & vocal sweep
-        float baseBandY = (bandId - 1.0) * 0.34 + (uPitch - 0.48) * 0.52;
-        float waveAmp = 0.14 + uSustain * 0.16 + uVocal * 0.08;
-        float spineY = baseBandY
-          + sin(wx * 1.85 - uTime * 0.85 + bandPhase + uVocalPan * 1.6) * waveAmp
-          + cos(wx * 3.40 + uTime * 0.55 - bandPhase) * (0.04 + uSustain * 0.05);
-        // Cubic lateral concentration: densely packed luminous dust core, silky mist edges
-        float lat = (h3 - 0.5) * 2.0;
-        float denseLat = lat * lat * lat;
-        float veilThick = 0.18 + (1.0 - uSustain) * 0.08 + h1 * 0.09;
-        float wy = spineY + denseLat * veilThick + sin(wx * 5.2 + h1 * 12.0) * 0.025;
-        // Wrap gracefully around the artwork in Z (passes slightly behind center & sweeps forward on wings)
-        float wz = cos(wx * 1.6 + bandPhase - uTime * 0.65) * 0.24 + (h1 - 0.5) * 0.16 - 0.06;
-
-        // Blend inner-origin contour particles smoothly into the sweeping wind veil
-        float sweepMix = smoothstep(0.06, 0.34, min(uStream, 1.0 - uStream));
-        pos = mix(pos + vec3(uWindX * 0.25, (uPitch - 0.48) * 0.22, -0.05), vec3(wx, wy, wz), 0.72 + sweepMix * 0.24);
-
-        // Keep the center artwork face/typography crisp while letting the massive wind veil shine around & across edges
-        float centerMask = 0.34 + 0.66 * smoothstep(0.28, 0.78, length(pos.xy * vec2(1.0, 1.15)));
-        float spineDens = 0.42 + 0.95 * exp(-abs(lat) * 2.6);
-        float panFocus = 0.68 + 0.55 * exp(-pow((wx - uVocalPan * 0.85) * 1.15, 2.0));
-        float edgeFade = smoothstep(1.42, 0.82, abs(wx));
-        float vocalEnergy = uMotion > 1.5
-          ? (0.14 + uSustain * 0.88 + uVocal * 0.45)
-          : (0.24 + uSustain * 0.86 + uVocal * 0.48 + uMid * 0.18);
-        flowAlphaMul = clamp(centerMask * spineDens * panFocus * edgeFade * vocalEnergy * 1.32, 0.0, 1.28);
-      } else if (isUpperHigh > 0.5) {
-        // LAYER 3 (Upper / Milky-Way Mist): Ultra-fine celestial dust band shimmering in waves with treble
-        float h1 = fract(seed * 67.13);
-        float h2 = fract(seed * 31.89);
+        float h2 = fract(seed * 47.17);
         float h3 = fract(seed * 83.41);
-        float h4 = fract(seed * 47.29);
-        float skyU = fract(h1 + uTime * 0.014 * (0.5 + h4 * 0.7) + uWindX * 0.04);
-        float skyX = (skyU - 0.5) * 2.65;
-        float lat = (h2 - 0.5) * 2.0;
-        float denseLat = lat * abs(lat);
-        float arcY = 0.54 + sin(skyX * 1.35 + uTime * 0.32) * 0.16 + (uPitch - 0.48) * 0.22;
-        float skyY = arcY + denseLat * 0.34;
-        if (abs(skyX) < 0.46 && skyY < 0.54) skyY += 0.28;
-        pos = vec3(skyX, skyY, -0.24 - h3 * 0.28);
-        // Propagating shimmer wave across the upper dust band from uHighPan
-        float waveDist = abs(skyX - uHighPan * 0.85);
-        float shimmerWave = 0.5 + 0.5 * sin(waveDist * 6.5 - uTime * 5.2 + h4 * 6.283);
-        float twinkle = pow(0.5 + 0.5 * sin(uTime * (3.8 + h2 * 5.4) + seed * 61.0), 3.2);
-        float hiAct = 0.18 + uHighSpark * (0.45 + exp(-waveDist * 1.35) * 0.95) + uTreble * 0.42;
-        layerSparkAdd = twinkle * hiAct * step(0.76, h4) * 1.05;
-        float edgeFade = smoothstep(1.32, 0.78, abs(skyX));
-        flowAlphaMul = clamp(edgeFade * hiAct * (0.38 + shimmerWave * 0.45 + twinkle * 0.55), 0.0, 1.18);
+        float h4 = fract(seed * 11.73);
+
+        // Regime weights: quiet grains at rest, smooth laminar streamlines on melody, 3D curl turbulence on drops
+        float fluidAct = clamp(uLaminar * 0.85 + uTurbulence * 1.15, 0.0, 1.0);
+        float life = fract(h2 + uFlowTime * (0.22 + h1 * 0.28) * (0.35 + fluidAct * 0.95));
+
+        // 1) RESTING GRAIN STATE (serene weightless mineral dust hovering gently around specimen silhouette)
+        float restPhase = uTime * (0.26 + h3 * 0.22) + seed * 25.13;
+        vec3 restPos = pos + vec3(
+          sin(restPhase) * (0.018 + h1 * 0.030),
+          cos(restPhase * 0.81) * (0.018 + h2 * 0.030),
+          (h3 - 0.5) * 0.14 + sin(restPhase * 0.63) * 0.025
+        );
+
+        // 2) LAMINAR FLOW STATE (silky, coherent streamlines gliding organically off artwork contours)
+        vec2 lamDir = normalize(vec2(uWindX * 0.90 + uVocalPan * 0.58 + (h4 - 0.5) * 0.20, (uPitch - 0.48) * 0.88 + uSustain * 0.22));
+        vec2 lamPerp = vec2(-lamDir.y, lamDir.x);
+        float lamTravel = pow(life, 0.88) * (0.48 + uSustain * 0.56 + uVocal * 0.24) * uLaminar;
+        float lamWave = sin(dot(pos.xy, lamDir) * 2.4 + life * 3.6 - uTime * 1.1) * (0.055 + uSustain * 0.075) * life;
+        vec3 lamDisp = vec3(lamDir * lamTravel + lamPerp * lamWave, sin(life * 3.14159) * (0.14 + uSustain * 0.14) * uLaminar);
+
+        // 3) TURBULENT VORTEX STATE (3D analytical Curl-Noise eddies + dramatic Z-depth explosion on drops/climaxes)
+        vec3 q = pos * 2.4 + vec3(uTime * 0.85 * (uWindX >= 0.0 ? 1.0 : -1.0), -uTime * 0.52, uTime * 0.68);
+        float curlX = sin(q.y * 1.9 + q.z * 1.5 + h1 * 6.283) - cos(q.z * 2.3 - q.x * 1.2);
+        float curlY = cos(q.x * 1.8 - q.z * 1.6 + h2 * 6.283) + sin(q.z * 2.1 + q.y * 1.3);
+        float curlZ = sin(q.x * 2.1 + q.y * 1.7 + h3 * 6.283) - cos(q.y * 1.9 - q.x * 1.4);
+        vec3 curlVec = vec3(curlX, curlY, curlZ);
+        float turbReach = pow(life, 0.78) * (0.28 + uTurbulence * 0.68 + uClimax * 0.34);
+        // Explosive 3D Z-depth separation (particles rush forward toward camera & spiral deep behind)
+        float zRush = (h4 - 0.38) * (0.72 * uTurbulence + 0.42 * uClimax) * sin(life * 3.14159);
+        vec3 turbDisp = vec3(curlVec.xy * 0.24 * turbReach, curlVec.z * 0.28 * turbReach + zRush);
+        // Subtle outward blast impulse from artwork silhouette on big drops
+        vec2 radialOut = normalize(pos.xy + vec2(cos(seed * 37.0), sin(seed * 37.0)) * 0.08);
+        turbDisp.xy += radialOut * (uTurbulence * 0.22 + uDrumHit * uClimax * 0.16) * pow(life, 0.72);
+
+        // Combine all 3 regimes seamlessly (zero sudden jumps, zero fixed stripes)
+        pos = restPos + lamDisp + turbDisp * uTurbulence;
+
+        // Keep obsidian mirror floor cleanly unobstructed (softly fade stray particles below specimen base)
+        float mirrorClean = smoothstep(-0.84, -0.50, pos.y);
+        // Envelope fades smoothly during advection while staying softly present as resting grains
+        float advEnv = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.52, 1.0, life));
+        float lifeMask = mix(0.62, advEnv * 1.35, smoothstep(0.05, 0.40, fluidAct));
+        // Keep artwork interior crisp while letting contours & swirling outer eddies shine richly
+        float contourPref = smoothstep(0.05, 0.48, edge + colData.a * 0.42);
+        // True dynamic contrast: genuinely serene when quiet, dramatically luminous on laminar/turbulent surges
+        float dynVis = mix(0.16, 1.28, clamp(uQuietGate * 0.38 + uLaminar * 0.65 + uTurbulence * 0.95 + uClimax * 0.35, 0.0, 1.0));
+        // Treble & climax pinpoint sparks along turbulent outer eddies
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.0 + h2 * 5.2) + seed * 61.0), 3.0);
+        layerSparkAdd = twinkle * step(0.84, h4) * (uTurbulence * 0.95 + uHighSpark * 0.75) * smoothstep(0.35, 0.85, length(pos.xy));
+        flowAlphaMul = clamp(mirrorClean * lifeMask * (0.28 + contourPref * 0.72) * dynVis, 0.0, 1.32);
       } else {
-        // ANCHORED SPECIMEN CORE (76%): Crisp artwork + Vocal Breath Weightless Lift
+        // ANCHORED SPECIMEN CORE (64%): Razor-sharp artwork + Vocal Breath Lift + Dynamic Drop Punch
         float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
-        float idleScale = uMotion > 1.5 ? 0.24 : (uMotion > 0.5 ? 0.85 : 1.0);
-        float idleAmp = (layer > 2.5 ? 0.016 : 0.0028) * idleScale;
+        float idleScale = uMotion > 1.5 ? 0.22 : (uMotion > 0.5 ? 0.75 : 0.90);
+        float idleAmp = (layer > 2.5 ? 0.014 : 0.0024) * idleScale;
         pos.x += sin(phase) * idleAmp;
-        pos.y += cos(phase * 0.83) * idleAmp + vocalBreath * (uMotion > 1.5 ? 0.014 : 0.028);
+        pos.y += cos(phase * 0.83) * idleAmp + vocalBreath * (uMotion > 1.5 ? 0.014 : 0.030);
         pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp * 1.15;
 
-        // Drum kick / low-end subtle Z-depth relief
+        // Dramatic Z-depth relief that stays calm in quiet intros & surges powerfully on drops
+        float punch = uQuietGate * (uBass * 0.75 + uTurbulence * 0.55 + uClimax * 0.45);
         if (uMotion < 0.5) {
-          pos.z += uBass * (0.088 + edge * 0.082) + uDyn * 0.042;
-          pos.xy *= 1.0 + uBass * 0.028 + uDyn * 0.016 + vocalBreath * 0.012;
+          pos.z += punch * (0.095 + edge * 0.115) + uDyn * 0.055;
+          pos.xy *= 1.0 + punch * 0.028 + uDyn * 0.018 + vocalBreath * 0.012;
         } else if (uMotion < 1.5) {
-          pos.z += uBass * (0.055 + edge * 0.048) + uMid * 0.036;
-          pos.xy *= 1.0 + uBass * 0.018 + vocalBreath * 0.014;
+          pos.z += punch * (0.060 + edge * 0.068) + uMid * 0.032;
+          pos.xy *= 1.0 + punch * 0.018 + vocalBreath * 0.014;
         } else {
-          pos.z += uBass * 0.016 + uOnset * (0.022 + edge * 0.028);
+          pos.z += punch * 0.020 + uOnset * (0.020 + edge * 0.026);
           pos.xy *= 1.0 + vocalBreath * 0.008;
         }
 
-        // Vocal focus tightening & high-frequency fine edge shimmer
         float focusTighten = max(0.0, 1.0 - uVocal * 0.78);
-        pos.xy += aNormal.xy * (1.0 - edge) * 0.0055 * focusTighten;
-        float vibAmp = uMotion < 0.5 ? 0.0082 : (uMotion < 1.5 ? 0.0048 : 0.0035);
+        pos.xy += aNormal.xy * (1.0 - edge) * 0.0052 * focusTighten;
+        float vibAmp = (uMotion < 0.5 ? 0.0085 : (uMotion < 1.5 ? 0.0048 : 0.0035)) * (0.35 + uQuietGate * 0.65);
         float vibFreq = uMotion < 0.5 ? 24.0 : (uMotion < 1.5 ? 12.0 : 16.0);
         float hiVib = sin(uTime * vibFreq + seed * 91.0) * uTreble * edge * vibAmp;
         pos.xy += aNormal.xy * hiVib;
       }
 
-      // Grounded lower-edge relief pulse (replaces mechanical center-out ring across faces)
-      float pShock = isLowerDrum * uDrumHit * 0.65;
+      float pShock = uTurbulence * uDrumHit * 0.35;
 
-      // Enhanced 2.5D sculptural depth separation during Micro-Drift & touch tilt
-      pos.z *= 1.38;
+      // Sculptural 3D depth expands dramatically during turbulent climaxes
+      pos.z *= (1.36 + uTurbulence * 0.42 + uClimax * 0.28);
 
       float cx = cos(uRot.x), sx = sin(uRot.x);
       float cy = cos(uRot.y), sy = sin(uRot.y);
@@ -2496,8 +2491,10 @@
       }
       if (shape <= 0.01) discard;
       float coreHot = smoothstep(0.24, 0.02, length(p));
+      // In CHROMA VIVID, keep fluid grains richly chromatic (minimal white washout) while letting peaks sparkle
+      float chromaWhiteCore = vFlow > 0.5 ? (0.04 + vSpark * 0.34) : (0.14 + vGlint * 0.26 + vSpark * 0.42);
       vec3 finalRgb = vChroma > 0.5
-        ? (vColor * (1.08 + vGlint * 0.46 + vSpark * 0.42) + vec3(coreHot * (0.28 + vGlint * 0.42 + vSpark * 0.52)))
+        ? (vColor * (1.16 + vGlint * 0.32 + vSpark * 0.38) + vec3(coreHot * chromaWhiteCore))
         : (vColor * (1.0 + vSpark * 0.32) + vec3(vGlint * 0.36 + coreHot * vSpark * 0.55));
       float maxA = (vChroma > 0.5 || vSpark > 0.25) ? 0.98 : 0.86;
       gl_FragColor = vec4(finalRgb, clamp(shape * vAlpha, 0.0, maxA));
@@ -2607,7 +2604,11 @@
       uVocalPan: gl.getUniformLocation(pointProg, 'uVocalPan'),
       uHighPan: gl.getUniformLocation(pointProg, 'uHighPan'),
       uHighSpark: gl.getUniformLocation(pointProg, 'uHighSpark'),
-      uWindX: gl.getUniformLocation(pointProg, 'uWindX')
+      uWindX: gl.getUniformLocation(pointProg, 'uWindX'),
+      uLaminar: gl.getUniformLocation(pointProg, 'uLaminar'),
+      uTurbulence: gl.getUniformLocation(pointProg, 'uTurbulence'),
+      uQuietGate: gl.getUniformLocation(pointProg, 'uQuietGate'),
+      uClimax: gl.getUniformLocation(pointProg, 'uClimax')
     };
 
     quadVbo = gl.createBuffer();
@@ -2723,8 +2724,9 @@
     gl.uniform1f(rLocs.uTransition, state.transition);
     gl.uniform1f(rLocs.uAspect, currentAspect);
     gl.uniform1f(rLocs.uTexAspect, state.texAspect);
+    const dynZoom = state.zoom * (1.0 + audioMetrics.impactZoom);
     gl.uniform2f(rLocs.uRot, state.rotX, state.rotY);
-    gl.uniform1f(rLocs.uZoom, state.zoom);
+    gl.uniform1f(rLocs.uZoom, dynZoom);
     gl.uniform1f(rLocs.uBass, audioMetrics.bass);
     gl.uniform1f(rLocs.uMid, audioMetrics.mid);
     gl.uniform1f(rLocs.uOnset, audioMetrics.onset);
@@ -2761,7 +2763,7 @@
       gl.uniform1f(pLocs.uDpr, currentDpr);
       gl.uniform1f(pLocs.uAspect, currentAspect);
       gl.uniform2f(pLocs.uRot, state.rotX, state.rotY);
-      gl.uniform1f(pLocs.uZoom, state.zoom);
+      gl.uniform1f(pLocs.uZoom, dynZoom);
       gl.uniform1f(pLocs.uBass, audioMetrics.bass);
       gl.uniform1f(pLocs.uMid, audioMetrics.mid);
       gl.uniform1f(pLocs.uTreble, audioMetrics.treble);
@@ -2785,6 +2787,10 @@
       gl.uniform1f(pLocs.uHighPan, audioMetrics.highPan);
       gl.uniform1f(pLocs.uHighSpark, audioMetrics.highSpark);
       gl.uniform1f(pLocs.uWindX, audioMetrics.windX);
+      gl.uniform1f(pLocs.uLaminar, audioMetrics.laminar);
+      gl.uniform1f(pLocs.uTurbulence, audioMetrics.turbulence);
+      gl.uniform1f(pLocs.uQuietGate, audioMetrics.quietGate);
+      gl.uniform1f(pLocs.uClimax, audioMetrics.climax);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }

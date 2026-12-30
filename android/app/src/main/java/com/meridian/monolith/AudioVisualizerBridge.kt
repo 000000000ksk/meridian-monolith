@@ -19,10 +19,10 @@ class AudioVisualizerBridge(
     ) -> Unit
 ) {
     private var visualizer: Visualizer? = null
-    private var peakBass = 0.22f
-    private var peakMid = 0.20f
-    private var peakTreble = 0.16f
-    private var peakVocal = 0.18f
+    private var peakBass = 0.28f
+    private var peakMid = 0.26f
+    private var peakTreble = 0.20f
+    private var peakVocal = 0.24f
     private var bassAvg = 0.10f
     private var snareAvg = 0.10f
     private var prevVocal = 0.0f
@@ -84,10 +84,11 @@ class AudioVisualizerBridge(
         val rawTreble = avgBand(2200.0, 12000.0)
         val rawVocal = avgBand(350.0, 2800.0)
 
-        peakBass = max(rawBass, max(peakBass * 0.992f, 0.14f))
-        peakMid = max(rawMid, max(peakMid * 0.992f, 0.12f))
-        peakTreble = max(rawTreble, max(peakTreble * 0.992f, 0.08f))
-        peakVocal = max(rawVocal, max(peakVocal * 0.992f, 0.11f))
+        // Phase 3.11: Higher floor & slower peak decay preserve true quiet-vs-loud dynamic contrast
+        peakBass = max(rawBass, max(peakBass * 0.9965f, 0.24f))
+        peakMid = max(rawMid, max(peakMid * 0.9965f, 0.22f))
+        peakTreble = max(rawTreble, max(peakTreble * 0.9965f, 0.16f))
+        peakVocal = max(rawVocal, max(peakVocal * 0.9965f, 0.20f))
 
         val nBass = min(1.0f, rawBass / peakBass)
         val nMid = min(1.0f, rawMid / peakMid)
@@ -108,11 +109,11 @@ class AudioVisualizerBridge(
         // Vocal / Melody Sustain (Legato): charges smoothly when vocal band stays steady with low flux
         val vocalFlux = abs(nVocal - prevVocal)
         prevVocal = prevVocal * 0.65f + nVocal * 0.35f
-        val isSustained = nVocal > 0.22f && vocalFlux < 0.15f && onset < 0.36f
+        val isSustained = nVocal > 0.20f && vocalFlux < 0.15f && onset < 0.36f
         sustainEnv = if (isSustained) {
-            min(1.0f, sustainEnv + (nVocal - 0.16f) * 0.16f)
+            min(1.0f, sustainEnv + (nVocal - 0.14f) * 0.16f)
         } else {
-            max(0.0f, sustainEnv * if (nVocal < 0.14f) 0.80f else 0.91f)
+            max(0.0f, sustainEnv * if (nVocal < 0.12f) 0.80f else 0.91f)
         }
 
         // Steady-state 40ms throttle, bypassed immediately (>=16ms) on crisp drum/snare transients
