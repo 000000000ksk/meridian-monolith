@@ -765,8 +765,8 @@
   /* =========================================================================
    * 1. Constants & Persistent State
    * ========================================================================= */
-  const MAX_POINTS = 180000;
-  const TIERS = [60000, 120000, 180000];
+  const MAX_POINTS = 240000;
+  const TIERS = [80000, 160000, 240000];
   const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID'];
   const MOTION_MODES = ['PULSE', 'ORBIT', 'STILL'];
   const ARC_LEN = 174.36;
@@ -2253,87 +2253,109 @@
         colData = aColTo;
       }
 
-      // Phase 3.9: 3-Layer Spatial Soundstage (Zero Center-Out Cyclic Rings)
-      // 0.00..0.76: Anchored Specimen Core | 0.76..0.82: Lower Drum/Mirror Stage
-      // 0.82..0.94: Mid Contour Vocal-Sustain Airflow | 0.94..1.00: Upper Sky Stardust
-      float isLowerDrum = step(0.76, seed) * (1.0 - step(0.82, seed));
-      float isMidVocal  = step(0.82, seed) * (1.0 - step(0.94, seed));
-      float isUpperHigh = step(0.94, seed);
-      float isSpatial   = step(0.76, seed);
+      // Phase 3.10: Pure-Point Massive Wind Strata (Zero Lines / Ultra-Dense Fine Mineral Dust)
+      // 0.00..0.62: Anchored Specimen Core | 0.62..0.72: Lower Ground Dust Surge (Drum/Bass)
+      // 0.72..0.91: Mid Multi-Veil Wind Strata (Vocal/Sustain) | 0.91..1.00: Upper Milky-Way Mist (Highs)
+      float isLowerDrum = step(0.62, seed) * (1.0 - step(0.72, seed));
+      float isMidVocal  = step(0.72, seed) * (1.0 - step(0.91, seed));
+      float isUpperHigh = step(0.91, seed);
+      float isSpatial   = step(0.62, seed);
 
       float flowAlphaMul = 1.0;
       float layerSparkAdd = 0.0;
       float vocalBreath = uVocal * uSustain;
-      vFlow = 0.0;
+      vFlow = isSpatial;
       vFlowAng = 0.0;
 
       if (isLowerDrum > 0.5) {
-        // LAYER 1 (Lower / Foreground Mirror Stage): Independent localized drum bursts & grounded floor ripples
+        // LAYER 1 (Lower / Ground Dust Surge): Dense snowdrift-like fine sand sweeping across the obsidian floor
         float h1 = fract(seed * 53.71);
         float h2 = fract(seed * 91.37);
         float h3 = fract(seed * 27.19);
-        float spotX = uDrumPan * 0.74 + (h1 - 0.5) * 0.62;
-        float floorY = -0.80 + h2 * 0.34;
-        float burst = uDrumHit * (0.65 + uBass * 0.55);
-        float ang = (h3 - 0.5) * 2.2;
-        vec2 burstDir = normalize(vec2(cos(ang) * 0.85 - uDrumPan * 0.35, 0.25 + abs(sin(ang)) * 0.55));
-        float burstDist = (1.0 - uDrumHit) * (0.14 + h3 * 0.22) * (0.5 + uBass * 0.7);
-        pos.xy = vec2(spotX, floorY) + burstDir * burstDist;
-        pos.z = 0.14 + (h2 - 0.5) * 0.18 + burst * 0.16;
-        vFlow = clamp(burst * 0.85, 0.0, 0.92);
-        vFlowAng = atan(-burstDir.y, burstDir.x);
-        layerSparkAdd = burst * (0.55 + h1 * 0.55);
-        flowAlphaMul = clamp((burst * 1.35 + uBass * 0.24) * smoothstep(-0.32, -0.58, pos.y), 0.0, 1.35);
+        float h4 = fract(seed * 13.43);
+        // Continuous horizontal drift pushed by wind + drum impacts
+        float windDir = uWindX >= 0.0 ? 1.0 : -1.0;
+        float driftU = fract(h1 + uFlowTime * (0.28 + h4 * 0.24) * (0.45 + abs(uWindX) * 0.85) * windDir);
+        float gx = (driftU - 0.5) * 2.55;
+        // Core-dense concentration along an undulating low-ground dust wave
+        float lat = (h2 - 0.5) * 2.0;
+        float denseLat = lat * abs(lat);
+        float waveCrest = -0.76 + sin(gx * 2.8 - uTime * 1.9 + uDrumPan * 2.2) * (0.045 + uBass * 0.055);
+        // Localized billow lift near the drum pan position on impact
+        float panProx = exp(-pow((gx - uDrumPan * 0.78) * 1.55, 2.0));
+        float billowLift = panProx * uDrumHit * (0.14 + h3 * 0.16);
+        float gy = waveCrest + denseLat * (0.13 + panProx * uDrumHit * 0.10) + billowLift;
+        float gz = 0.10 + (h3 - 0.5) * 0.24 + sin(gx * 2.2 + h4 * 6.283) * 0.08;
+        pos = vec3(gx, gy, gz);
+        // Dense luminous core along the wave spine, wispy mist at edges
+        float spineDens = exp(-abs(lat) * 2.2);
+        float edgeFade = smoothstep(1.28, 0.72, abs(gx));
+        float drumEnergy = 0.20 + uBass * 0.55 + uDrumHit * (0.55 + panProx * 1.15);
+        layerSparkAdd = panProx * uDrumHit * step(0.84, h4) * 0.85;
+        flowAlphaMul = clamp(spineDens * edgeFade * drumEnergy * 1.48, 0.0, 1.35);
       } else if (isMidVocal > 0.5) {
-        // LAYER 2 (Mid / Contour Airflow): Edge-shedding vocal ribbon streams driven by Wind + Vocal Sustain + Pitch
+        // LAYER 2 (Mid / Massive Wind Strata): 3 coherent undulating silk-like dust veils sweeping across the stage
         float h1 = fract(seed * 19.31);
         float h2 = fract(seed * 7.13);
         float h3 = fract(seed * 41.73);
-        // Irregular per-particle speed prevents synchronized wave rings
-        float speedScale = 0.34 + h1 * 0.58;
-        float life = fract(uFlowTime * speedScale + h2);
-        // Coupled airflow direction: drum-pushed wind + vocal sweep (X) & melodic pitch elevation (Y)
-        float windDirX = uWindX * 0.82 + uVocalPan * 0.52;
-        float pitchDirY = (uPitch - 0.46) * 0.92 + uSustain * 0.26 + (h3 - 0.5) * 0.28;
-        vec2 windVec = normalize(vec2(windDirX + (h1 - 0.5) * 0.34, pitchDirY));
-        // Gentle lateral ribbon undulation while sustaining
-        vec2 perpVec = vec2(-windVec.y, windVec.x);
-        float waveLat = sin(life * 4.4 + seed * 29.0 + uTime * 0.9) * (0.045 + uSustain * 0.085) * life;
-        // Longer travel & silky ribbon stretch when vocal sustain is high
-        float reach = (0.34 + uSustain * 0.46 + uVocal * 0.22 + uMid * 0.14) * (uMotion > 1.5 ? 0.72 : 1.0);
-        float dist = pow(life, 0.86) * reach;
-        // Shed smoothly off actual artwork contours (no forced center ring!)
-        pos.xy = pos.xy + windVec * dist + perpVec * waveLat;
-        pos.z = pos.z + sin(life * 3.14159) * (0.08 + uSustain * 0.14) - 0.04;
-        vec2 moveDir = normalize(windVec + perpVec * cos(life * 4.4 + seed * 29.0) * 0.28);
-        vFlow = clamp(0.28 + uSustain * 0.62 + uVocal * 0.24, 0.20, 1.0);
-        vFlowAng = atan(-moveDir.y, moveDir.x);
+        float h4 = fract(seed * 61.17);
+        // Assign into 3 overlapping coherent wind ribbons (strata 0, 1, 2)
+        float bandId = floor(h4 * 3.0);
+        float bandPhase = bandId * 2.09439;
+        float dirSign = (uWindX + uVocalPan * 0.55) >= 0.0 ? 1.0 : -1.0;
+        float speed = (0.16 + h1 * 0.14 + uSustain * 0.12) * (uMotion > 1.5 ? 0.55 : 1.0);
+        float uStream = fract(h2 + uFlowTime * speed * dirSign);
+        float wx = (uStream - 0.5) * 2.85;
 
-        // Favor bright artwork contours & edges so faces/text interiors stay pristine
-        float contourMask = smoothstep(0.08, 0.52, edge + colData.a * 0.45);
-        float envLife = smoothstep(0.0, 0.18, life) * (1.0 - smoothstep(0.46, 1.0, life));
-        float vocalGate = uMotion > 1.5
-          ? (0.18 + uSustain * 0.95 + uVocal * 0.55)
-          : (0.28 + uSustain * 0.82 + uVocal * 0.48 + uMid * 0.20);
-        flowAlphaMul = clamp(contourMask * envLife * vocalGate * 1.42, 0.0, 1.35);
+        // Smooth 3D wind-veil spine undulating with pitch elevation & vocal sweep
+        float baseBandY = (bandId - 1.0) * 0.34 + (uPitch - 0.48) * 0.52;
+        float waveAmp = 0.14 + uSustain * 0.16 + uVocal * 0.08;
+        float spineY = baseBandY
+          + sin(wx * 1.85 - uTime * 0.85 + bandPhase + uVocalPan * 1.6) * waveAmp
+          + cos(wx * 3.40 + uTime * 0.55 - bandPhase) * (0.04 + uSustain * 0.05);
+        // Cubic lateral concentration: densely packed luminous dust core, silky mist edges
+        float lat = (h3 - 0.5) * 2.0;
+        float denseLat = lat * lat * lat;
+        float veilThick = 0.18 + (1.0 - uSustain) * 0.08 + h1 * 0.09;
+        float wy = spineY + denseLat * veilThick + sin(wx * 5.2 + h1 * 12.0) * 0.025;
+        // Wrap gracefully around the artwork in Z (passes slightly behind center & sweeps forward on wings)
+        float wz = cos(wx * 1.6 + bandPhase - uTime * 0.65) * 0.24 + (h1 - 0.5) * 0.16 - 0.06;
+
+        // Blend inner-origin contour particles smoothly into the sweeping wind veil
+        float sweepMix = smoothstep(0.06, 0.34, min(uStream, 1.0 - uStream));
+        pos = mix(pos + vec3(uWindX * 0.25, (uPitch - 0.48) * 0.22, -0.05), vec3(wx, wy, wz), 0.72 + sweepMix * 0.24);
+
+        // Keep the center artwork face/typography crisp while letting the massive wind veil shine around & across edges
+        float centerMask = 0.34 + 0.66 * smoothstep(0.28, 0.78, length(pos.xy * vec2(1.0, 1.15)));
+        float spineDens = 0.42 + 0.95 * exp(-abs(lat) * 2.6);
+        float panFocus = 0.68 + 0.55 * exp(-pow((wx - uVocalPan * 0.85) * 1.15, 2.0));
+        float edgeFade = smoothstep(1.42, 0.82, abs(wx));
+        float vocalEnergy = uMotion > 1.5
+          ? (0.14 + uSustain * 0.88 + uVocal * 0.45)
+          : (0.24 + uSustain * 0.86 + uVocal * 0.48 + uMid * 0.18);
+        flowAlphaMul = clamp(centerMask * spineDens * panFocus * edgeFade * vocalEnergy * 1.32, 0.0, 1.28);
       } else if (isUpperHigh > 0.5) {
-        // LAYER 3 (Upper / Outer Recessed Sky): Independent high-frequency diamond stardust
+        // LAYER 3 (Upper / Milky-Way Mist): Ultra-fine celestial dust band shimmering in waves with treble
         float h1 = fract(seed * 67.13);
         float h2 = fract(seed * 31.89);
         float h3 = fract(seed * 83.41);
-        float skyX = mix((h1 - 0.5) * 1.95, uHighPan * 0.82 + (h1 - 0.5) * 0.72, 0.55);
-        float skyY = 0.30 + h2 * 0.74 + (uPitch - 0.48) * 0.20;
-        // Softly push any stray particle out of center face zone into upper/outer void
-        if (abs(skyX) < 0.42 && skyY < 0.58) skyY += 0.32;
-        float driftX = sin(uTime * (0.45 + h3 * 0.6) + seed * 37.0) * 0.06 + uWindX * 0.14;
-        float driftY = cos(uTime * (0.38 + h1 * 0.5) + seed * 23.0) * 0.04;
-        pos.xy = vec2(skyX + driftX, skyY + driftY);
-        pos.z = -0.22 - h3 * 0.26;
-        float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.2 + h2 * 5.8) + seed * 61.0), 3.0);
-        float panMatch = exp(-pow((skyX - uHighPan * 0.80) * 1.45, 2.0));
-        float hiAct = uHighSpark * (0.45 + panMatch * 0.85) + uTreble * 0.35;
-        layerSparkAdd = twinkle * hiAct * 1.25;
-        flowAlphaMul = clamp((0.12 + hiAct * 0.92) * (0.35 + twinkle * 0.85), 0.0, 1.25);
+        float h4 = fract(seed * 47.29);
+        float skyU = fract(h1 + uTime * 0.014 * (0.5 + h4 * 0.7) + uWindX * 0.04);
+        float skyX = (skyU - 0.5) * 2.65;
+        float lat = (h2 - 0.5) * 2.0;
+        float denseLat = lat * abs(lat);
+        float arcY = 0.54 + sin(skyX * 1.35 + uTime * 0.32) * 0.16 + (uPitch - 0.48) * 0.22;
+        float skyY = arcY + denseLat * 0.34;
+        if (abs(skyX) < 0.46 && skyY < 0.54) skyY += 0.28;
+        pos = vec3(skyX, skyY, -0.24 - h3 * 0.28);
+        // Propagating shimmer wave across the upper dust band from uHighPan
+        float waveDist = abs(skyX - uHighPan * 0.85);
+        float shimmerWave = 0.5 + 0.5 * sin(waveDist * 6.5 - uTime * 5.2 + h4 * 6.283);
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * (3.8 + h2 * 5.4) + seed * 61.0), 3.2);
+        float hiAct = 0.18 + uHighSpark * (0.45 + exp(-waveDist * 1.35) * 0.95) + uTreble * 0.42;
+        layerSparkAdd = twinkle * hiAct * step(0.76, h4) * 1.05;
+        float edgeFade = smoothstep(1.32, 0.78, abs(skyX));
+        flowAlphaMul = clamp(edgeFade * hiAct * (0.38 + shimmerWave * 0.45 + twinkle * 0.55), 0.0, 1.18);
       } else {
         // ANCHORED SPECIMEN CORE (76%): Crisp artwork + Vocal Breath Weightless Lift
         float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
@@ -2403,15 +2425,14 @@
         + layerSparkAdd;
       vSpark = clamp(spark, 0.0, 1.5);
 
-      float chromaSizeBoost = mix(1.0, 1.12 + isFlash * 0.16 + edge * 0.10, isChroma);
-      float sparkSizeBoost = 1.0 + vSpark * (0.64 + isChroma * 0.30);
-      float flowLenBoost = isMidVocal > 0.5
-        ? (1.50 + vFlow * (0.75 + uSustain * 0.55))
-        : (isLowerDrum > 0.5 ? (1.28 + vFlow * 0.55) : 1.0);
-      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.26 + glint * 0.40 + vocalBreath * 0.18)) * chromaSizeBoost * sparkSizeBoost * flowLenBoost;
-      float maxPt = isMidVocal > 0.5
-        ? (4.8 + vFlow * 2.6 + uSustain * 1.4)
-        : (isLowerDrum > 0.5 ? (4.2 + vFlow * 1.6) : mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, max(isFlash, step(0.25, vSpark))));
+      float chromaSizeBoost = mix(1.0, 1.08 + isFlash * 0.14 + edge * 0.08, isChroma);
+      float sparkSizeBoost = 1.0 + vSpark * (0.48 + isChroma * 0.22);
+      // Ultra-fine sand-grain sizing for spatial wind strata: sharpens density & keeps 240K at 60fps
+      float spatialSizeScale = isSpatial > 0.5 ? (0.66 + 0.24 * fract(seed * 73.1)) : 0.90;
+      float ptSize = baseSize * spatialSizeScale * (0.84 + 0.15 * invZ) * (1.0 + isFlash * (uBass * 0.22 + glint * 0.36 + vocalBreath * 0.16)) * chromaSizeBoost * sparkSizeBoost;
+      float maxPt = isSpatial > 0.5
+        ? mix(2.15, 2.95, step(0.35, vSpark))
+        : mix(1.65 + isChroma * 0.25, 3.2 + isChroma * 0.45, max(isFlash, step(0.25, vSpark)));
       gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
 
       vColor = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
@@ -2448,14 +2469,11 @@
       vec2 rp = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
 
       float shape = 0.0;
-      if (vFlow > 0.15) {
-        // Directional shooting-star light streak aligned to exact outward flow velocity
-        float fc = cos(-vFlowAng), fs = sin(-vFlowAng);
-        vec2 sp = vec2(p.x * fc - p.y * fs, p.x * fs + p.y * fc);
-        // Tapered tail behind (sp.x < 0) + crisp pinpoint head slightly forward (sp.x > 0)
-        float tail = smoothstep(0.11, 0.01, abs(sp.y)) * smoothstep(-0.48, 0.10, sp.x) * smoothstep(0.32, 0.02, sp.x);
-        float head = smoothstep(0.18, 0.01, length(sp - vec2(0.08, 0.0)));
-        shape = max(tail * (0.72 + vFlow * 0.28), head);
+      if (vFlow > 0.5) {
+        // Pure ultra-fine mineral dust grain (zero pasted lines/sticks; wind forms emergently from point density)
+        float d = length(p);
+        shape = smoothstep(0.47, 0.02, d);
+        shape = shape * shape;
       } else if (vLayer > 1.5 && vLayer < 2.5) {
         float slit = abs(rp.y) * 6.4 + abs(rp.x) * 0.96;
         float core = length(rp) * 2.8;
@@ -2737,7 +2755,7 @@
       bindAttr(vbos.meta, pLocs.aMeta, 4);
       bindAttr(vbos.normal, pLocs.aNormal, 3);
 
-      const densityComp = Math.pow(48000 / Math.max(16000, activePointCount), 0.44);
+      const densityComp = Math.pow(64000 / Math.max(20000, activePointCount), 0.40);
       gl.uniform1f(pLocs.uTime, elapsedSec);
       gl.uniform1f(pLocs.uTransition, state.transition);
       gl.uniform1f(pLocs.uDpr, currentDpr);
