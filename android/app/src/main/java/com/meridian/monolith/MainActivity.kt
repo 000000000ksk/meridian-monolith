@@ -33,6 +33,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -43,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTrackKey = ""
     private var promptedNotificationOnce = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val fftEvalInFlight = AtomicBoolean(false)
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -133,6 +135,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         visualizerBridge?.stop()
+        fftEvalInFlight.set(false)
         super.onPause()
     }
 
@@ -182,14 +185,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAudioVisualizer() {
         if (visualizerBridge == null) {
-            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail ->
+            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck ->
                 if (!pageReady) return@AudioVisualizerBridge
+                // Drop stale frames if WebView JS thread is still busy -> zero multi-second queue buildup
+                if (!fftEvalInFlight.compareAndSet(false, true)) return@AudioVisualizerBridge
                 val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setFft(" +
-                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(
-                        bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail
+                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(
+                        bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck
                     )
                 runOnUiThread {
-                    if (!isFinishing && !isDestroyed) webView.evaluateJavascript(js, null)
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(js) { fftEvalInFlight.set(false) }
+                    } else {
+                        fftEvalInFlight.set(false)
+                    }
                 }
             }
         }

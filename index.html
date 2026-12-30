@@ -398,19 +398,19 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
   }
 
   .mode-pill {
-    height: 21px;
-    padding: 0 10px;
+    height: 18px;
+    padding: 0 9px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 7px;
     cursor: pointer;
     background: var(--glass-fill);
     color: var(--text-sub);
     font-family: var(--font-tech);
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.14em;
@@ -869,6 +869,10 @@
           <span>ZOM</span>
           <span id="val-zom">1.00x</span>
         </button>
+        <button id="mode-syn" class="mode-pill" type="button" data-mode="syn">
+          <span>SYN</span>
+          <span id="val-syn">0ms</span>
+        </button>
       </div>
     </div>
 
@@ -995,7 +999,8 @@
     activeVaultId: null,
     vaultItems: [],
     lastNativeArtwork: null,
-    currentImageDims: ''
+    currentImageDims: '',
+    syncMs: 0
   };
 
   /* =========================================================================
@@ -1035,13 +1040,15 @@
     lum: document.getElementById('mode-lum'),
     den: document.getElementById('mode-den'),
     sen: document.getElementById('mode-sen'),
-    zom: document.getElementById('mode-zom')
+    zom: document.getElementById('mode-zom'),
+    syn: document.getElementById('mode-syn')
   };
   const modeVals = {
     lum: document.getElementById('val-lum'),
     den: document.getElementById('val-den'),
     sen: document.getElementById('val-sen'),
-    zom: document.getElementById('val-zom')
+    zom: document.getElementById('val-zom'),
+    syn: document.getElementById('val-syn')
   };
   const vaultStrip = document.getElementById('vault-strip');
   const vaultLabel = document.getElementById('vault-label');
@@ -1256,7 +1263,7 @@
         tx.objectStore('settings').put({
           id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut,
           lum: state.lum, den: state.den, sen: state.sen,
-          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom
+          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -1289,7 +1296,8 @@
   let currentThumbUrl = null;
 
   let audioCtx = null, analyser = null, splitter = null, analyserL = null, analyserR = null;
-  let mediaSrc = null, micStream = null, micSrc = null, fftBuf = null, fftBufL = null, fftBufR = null;
+  let mediaSrc = null, micStream = null, micSrc = null, fftBuf = null, waveBuf = null, fftBufL = null, fftBufR = null;
+  const nativeFftRing = [];
   const audioMetrics = {
     bass: 0, mid: 0, treble: 0, onset: 0,
     peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, peakVocal: 0.18, bassAvg: 0.10,
@@ -1309,7 +1317,9 @@
     zoomSpring: 0.0, zoomVel: 0.0,
     // Phase 3.14: Psychoacoustic Tonality, Attack Slope, Reverb Tail & Silk Drift
     tonality: 0.50, attackSlope: 0.0, reverbTail: 0.0, silk: 0.0,
-    prevEnergy: 0.0, prevFftMags: null
+    prevEnergy: 0.0, prevFftMags: null,
+    // Phase 3.16: Zero-latency time-domain pluck transient bypass
+    pluck: 0.0, waveRmsAvg: 0.04
   };
 
   function ensureAudioContext() {
@@ -1318,9 +1328,10 @@
       if (!AC) return null;
       audioCtx = new AC();
       analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.78;
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.52;
       fftBuf = new Uint8Array(analyser.frequencyBinCount);
+      waveBuf = new Uint8Array(analyser.fftSize);
       splitter = audioCtx.createChannelSplitter(2);
       analyserL = audioCtx.createAnalyser();
       analyserR = audioCtx.createAnalyser();
@@ -1421,20 +1432,29 @@
     let hasSignal = false;
     const sens = 0.35 + state.sen * 1.45;
 
-    // Non-linear power-law shaper: preserves deep quiet-vs-loud contrast even at SEN 1.00
-    const dynExp = 1.92 - state.sen * 0.34;
-    const dynBoost = 0.82 + state.sen * 0.44;
+    // Phase 3.16: Lower gentle-note floor so acoustic guitar & soft piano trigger instantaneously
+    let rawPluck = 0.0;
+    const dynExp = 1.64 - state.sen * 0.30;
+    const dynBoost = 0.88 + state.sen * 0.44;
     const shapeBand = (v) => {
-      const gated = Math.max(0.0, ((v || 0) - 0.075) / 0.925);
+      const gated = Math.max(0.0, ((v || 0) - 0.042) / 0.958);
       return Math.min(1.0, Math.pow(gated, dynExp) * dynBoost);
     };
 
     if (state.nativeFftOverride) {
-      const nf = state.nativeFftOverride;
+      let nf = state.nativeFftOverride;
+      if (state.syncMs > 5 && nativeFftRing.length > 1) {
+        const targetT = performance.now() - state.syncMs;
+        let best = nativeFftRing[0];
+        for (let i = nativeFftRing.length - 1; i >= 0; i--) {
+          if (nativeFftRing[i].t <= targetT) { best = nativeFftRing[i]; break; }
+        }
+        nf = best;
+      }
       nBass = shapeBand(nf.bass);
       nMid = shapeBand(nf.mid);
       nTreble = shapeBand(nf.treble);
-      rawOnset = Math.min(1.0, Math.pow(Math.max(0.0, nf.onset || 0), 1.25) * (0.80 + state.sen * 0.52));
+      rawOnset = Math.min(1.0, Math.pow(Math.max(0.0, nf.onset || 0), 1.15) * (0.86 + state.sen * 0.52));
       nVocal = typeof nf.vocal === 'number'
         ? shapeBand(nf.vocal)
         : Math.min(1.0, nMid * 0.85 + nTreble * 0.15);
@@ -1442,10 +1462,11 @@
       if (typeof nf.tonality === 'number') rawTonality = Math.max(0.0, Math.min(1.0, nf.tonality));
       if (typeof nf.attackSlope === 'number') rawAttackSlope = Math.max(0.0, Math.min(1.0, nf.attackSlope));
       if (typeof nf.reverbTail === 'number') rawReverbTail = Math.max(0.0, Math.min(1.0, nf.reverbTail));
+      if (typeof nf.pluck === 'number') rawPluck = Math.max(0.0, Math.min(1.0, nf.pluck * (0.82 + state.sen * 0.45)));
       rawPitch = typeof nf.pitch === 'number'
         ? Math.max(0.0, Math.min(1.0, nf.pitch))
         : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
-      hasSignal = (nBass + nMid + nTreble + rawOnset) > 0.008;
+      hasSignal = (nBass + nMid + nTreble + rawOnset + rawPluck) > 0.006;
     } else if (analyser && fftBuf && (state.isPlaying || state.micActive)) {
       analyser.getByteFrequencyData(fftBuf);
       const sr = audioCtx ? audioCtx.sampleRate : 44100;
@@ -1523,7 +1544,21 @@
         const flatness = Math.max(0, Math.min(1, Math.exp(geoLogSum / flatCnt) / (arithSum / flatCnt)));
         rawTonality = 1.0 - flatness;
       }
-      rawAttackSlope = Math.max(0, Math.min(1, posFlux / Math.max(6.0, pEnd * 0.065)));
+      rawAttackSlope = Math.max(0, Math.min(1, posFlux / Math.max(4.0, pEnd * 0.060)));
+      if (waveBuf) {
+        analyser.getByteTimeDomainData(waveBuf);
+        let sumSq = 0, wPeak = 0;
+        for (let i = 0; i < waveBuf.length; i++) {
+          const s = (waveBuf[i] - 128) / 128;
+          const a = Math.abs(s);
+          if (a > wPeak) wPeak = a;
+          sumSq += s * s;
+        }
+        const rms = Math.sqrt(sumSq / waveBuf.length);
+        const wDelta = rms - audioMetrics.waveRmsAvg;
+        audioMetrics.waveRmsAvg = audioMetrics.waveRmsAvg * 0.82 + rms * 0.18;
+        if (wDelta > 0.014) rawPluck = Math.min(1.0, wDelta * 9.5 + wPeak * 0.28);
+      }
       hasSignal = true;
     }
 
@@ -1651,13 +1686,13 @@
     const barWave = 0.5 + 0.5 * Math.sin((audioMetrics.beatIndex + leadPhase) * Math.PI * 0.5);
 
     const stillRelScale = Math.max(0.6, Math.min(1.8, audioMetrics.strikeRate));
-    // Zero-lag transient attack on PULSE when a crisp drum/snare onset arrives
-    const atkB = mode === 0 ? (rawOnset > 0.28 ? 0.92 : 0.68) : (mode === 1 ? 0.16 : 0.28);
-    const relB = mode === 0 ? 0.14 : (mode === 1 ? 0.045 : 0.026 * stillRelScale);
-    const atkM = mode === 0 ? 0.34 : (mode === 1 ? 0.14 : 0.42);
-    const relM = mode === 0 ? 0.08 : (mode === 1 ? 0.042 : 0.022 * stillRelScale);
-    const atkT = mode === 0 ? 0.48 : (mode === 1 ? 0.20 : 0.46);
-    const relT = mode === 0 ? 0.12 : (mode === 1 ? 0.055 : 0.028 * stillRelScale);
+    // Phase 3.16: Asymmetric instant-attack / silky-release envelopes (eliminates sluggish rise lag)
+    const atkB = mode === 0 ? 0.94 : (mode === 1 ? 0.58 : 0.72);
+    const relB = mode === 0 ? 0.15 : (mode === 1 ? 0.055 : 0.032 * stillRelScale);
+    const atkM = mode === 0 ? 0.84 : (mode === 1 ? 0.52 : 0.76);
+    const relM = mode === 0 ? 0.10 : (mode === 1 ? 0.050 : 0.028 * stillRelScale);
+    const atkT = mode === 0 ? 0.88 : (mode === 1 ? 0.58 : 0.80);
+    const relT = mode === 0 ? 0.14 : (mode === 1 ? 0.062 : 0.034 * stillRelScale);
     const env = (c, t, a, r) => c + (t - c) * (t > c ? a : r);
 
     audioMetrics.bass = env(audioMetrics.bass, nBass, atkB, relB);
@@ -1741,8 +1776,11 @@
 
     // Phase 3.12: Sharp Quiet-vs-Loud Contrast, Pre-Chorus Break Freeze & Full-Canvas Liberation
     const rawEnergy = nBass * 0.46 + nMid * 0.34 + nTreble * 0.20;
-    const qTarget = hasSignal ? Math.max(0.0, Math.min(1.0, (rawEnergy - 0.10) / 0.28)) : 0.0;
-    audioMetrics.quietGate += (qTarget - audioMetrics.quietGate) * Math.min(1.0, dt * (qTarget > audioMetrics.quietGate ? 4.4 : 2.4));
+    const qTarget = hasSignal ? Math.max(0.0, Math.min(1.0, (rawEnergy + rawPluck * 0.35 - 0.05) / 0.24)) : 0.0;
+    audioMetrics.quietGate += (qTarget - audioMetrics.quietGate) * Math.min(1.0, dt * (qTarget > audioMetrics.quietGate ? 28.0 : 2.4));
+    // Zero-latency pluck bypass (acoustic guitar / piano attacks hit GPU on exact millisecond)
+    const pluckIn = hasSignal ? Math.min(1.0, Math.max(rawPluck, mtStrike * 0.75)) : 0.0;
+    audioMetrics.pluck = Math.max(audioMetrics.pluck * Math.exp(-dt * 7.2), pluckIn);
 
     // Pre-Chorus / Dramatic Break Detector: sudden silence/dip after active music -> slow-mo inward tension
     const isBreakDip = hasSignal && audioMetrics.longEnergy > 0.14 && rawEnergy < audioMetrics.longEnergy * 0.56 && rawOnset < 0.22;
@@ -1781,13 +1819,13 @@
     const lamRaw = hasSignal
       ? Math.max(0.0, Math.min(1.0, (audioMetrics.sustain * 0.90 + audioMetrics.vocal * 0.42) * audioMetrics.quietGate * (1.0 - audioMetrics.turbulence * 0.48)))
       : 0.0;
-    audioMetrics.laminar += (lamRaw - audioMetrics.laminar) * Math.min(1.0, dt * (lamRaw > audioMetrics.laminar ? 3.8 : 2.1));
+    audioMetrics.laminar += (lamRaw - audioMetrics.laminar) * Math.min(1.0, dt * (lamRaw > audioMetrics.laminar ? 18.0 : 2.0));
 
-    // Full-Canvas Spatial Expansion (0 = contracted tight around specimen in quiet, 1 = full OLED liberation)
+    // Full-Canvas Spatial Expansion (instant attack, silky release)
     const expTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.turbulence * 0.78 + audioMetrics.climax * 0.55 + audioMetrics.releaseBurst * 0.65 + audioMetrics.laminar * 0.25))
       : 0.0;
-    audioMetrics.expand += (expTarget - audioMetrics.expand) * Math.min(1.0, dt * (expTarget > audioMetrics.expand ? 5.2 : 1.6));
+    audioMetrics.expand += (expTarget - audioMetrics.expand) * Math.min(1.0, dt * (expTarget > audioMetrics.expand ? 16.0 : 1.6));
 
     // Phase 3.14: Psychoacoustic Tonality, Attack Slope, Reverb Tail & Silk Drift (Piano / Bon Iver space)
     const tonTarget = hasSignal ? (rawTonality >= 0 ? rawTonality : Math.max(0.15, Math.min(0.95, 0.72 - audioMetrics.drumHit * 0.45 - nTreble * 0.18 + audioMetrics.sustain * 0.22))) : 0.50;
@@ -1812,13 +1850,13 @@
           (0.28 + audioMetrics.quietGate * 0.72)
         ))
       : 0.24;
-    audioMetrics.silk += (silkRaw - audioMetrics.silk) * Math.min(1.0, dt * (silkRaw > audioMetrics.silk ? 2.2 : 2.8));
+    audioMetrics.silk += (silkRaw - audioMetrics.silk) * Math.min(1.0, dt * (silkRaw > audioMetrics.silk ? 16.0 : 1.6));
 
-    // Stage Lighting Dynamics (intimate dimness on verses -> radiant bloom on choruses/drops; calm in Silk/Velvet)
+    // Stage Lighting Dynamics (instant attack on note strike, silky atmospheric release)
     const lightTarget = hasSignal
-      ? Math.max(0.0, Math.min(1.0, audioMetrics.quietGate * 0.30 + audioMetrics.climax * 0.58 + audioMetrics.releaseBurst * 0.48 + audioMetrics.laminar * 0.22))
+      ? Math.max(0.0, Math.min(1.0, audioMetrics.quietGate * 0.30 + audioMetrics.pluck * 0.34 + audioMetrics.climax * 0.58 + audioMetrics.releaseBurst * 0.48 + audioMetrics.laminar * 0.22))
       : 0.0;
-    audioMetrics.stageLight += (lightTarget - audioMetrics.stageLight) * Math.min(1.0, dt * (lightTarget > audioMetrics.stageLight ? 5.0 : 1.8));
+    audioMetrics.stageLight += (lightTarget - audioMetrics.stageLight) * Math.min(1.0, dt * (lightTarget > audioMetrics.stageLight ? 24.0 : 1.9));
 
     // Fluid advection clock: slows to cinematic suspension during pre-chorus breaks, explodes on release
     const slowMo = 1.0 - audioMetrics.breakFreeze * 0.84;
@@ -2344,6 +2382,7 @@
     uniform float uTreble;
     uniform float uSilk;
     uniform float uAttackSlope;
+    uniform float uPluck;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -2483,7 +2522,7 @@
       float waveBass = sin(theta * 3.0 - uTime * 1.45) * (uBass * 0.042 + uClimax * 0.018);
       float waveMid = sin(theta * 5.0 + uTime * 2.35 + uPitch * 4.2) * (uVocal * 0.028 + uMid * 0.020);
       float hiLobes = 9.0 + floor(uPitch * 5.0);
-      float waveHigh = sin(theta * hiLobes - uTime * 5.8) * (uTreble * 0.018 + uAttackSlope * 0.022 + uOnset * 0.016);
+      float waveHigh = sin(theta * hiLobes - uTime * 5.8) * (uTreble * 0.018 + uAttackSlope * 0.022 + uOnset * 0.016 + uPluck * 0.032);
       float contourWave = waveBreath + waveBass + waveMid + waveHigh;
       vec2 q = abs(uvC) - vec2(0.80 + contourWave);
       float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
@@ -2500,7 +2539,7 @@
       vec3 norm = normalize(vec3(-grad * 5.0, 0.66));
       vec3 lDir = normalize(vec3(0.45 - uRot.y * 1.6, 0.55 + uRot.x * 1.6, 0.72));
       float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25)
-        + uOnset * edge * (uMotion > 1.5 ? 0.34 : 0.48)
+        + (uOnset + uPluck * 0.72) * edge * (uMotion > 1.5 ? 0.34 : 0.48)
         + shockRing * (0.25 + edge * 0.95) * (uMotion > 1.5 ? 0.48 : 0.85);
 
       vec3 graded = gradeGem(rgb, luma, p, edge, glint);
@@ -2652,6 +2691,7 @@
     uniform float uSilk;
     uniform float uReverbTail;
     uniform float uAttackSlope;
+    uniform float uPluck;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2800,7 +2840,7 @@
         float silkWaveX = sin(pos.y * 2.2 + uTime * 0.52 + h1 * 6.283) * (0.14 + uReverbTail * 0.18);
         float silkLiftY = pow(silkLife, 0.90) * (0.28 + uReverbTail * 0.34) + cos(pos.x * 1.9 - uTime * 0.44 + h3 * 6.283) * 0.07;
         float silkDepthZ = sin(silkLife * 3.14159) * (0.18 + uReverbTail * 0.16) * (h4 - 0.38);
-        float pianoRipple = sin(length(pos.xy) * 7.5 - uTime * 3.2) * uAttackSlope * 0.045 * exp(-length(pos.xy) * 0.9);
+        float pianoRipple = sin(length(pos.xy) * 7.5 - uTime * 3.8) * (uAttackSlope * 0.045 + uPluck * 0.075) * exp(-length(pos.xy) * 0.85);
         vec2 silkRad = normalize(pos.xy + vec2(0.001, 0.001));
         vec3 silkDisp = vec3(silkWaveX + silkRad.x * pianoRipple, silkLiftY + silkRad.y * pianoRipple, silkDepthZ);
 
@@ -2814,7 +2854,7 @@
         float lifeMask = mix(0.45, mix(advEnv * 1.42, silkEnv * 1.05, uSilk * (1.0 - uTurbulence)), activeBlend);
         float contourPref = smoothstep(0.05, 0.48, edge + colData.a * 0.42);
         // Dramatic Stage Lighting Contrast (plus soft enveloping presence during Silk Drift)
-        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.78 + uExpand * 0.52 + uLaminar * 0.35 + uSilk * 0.34, 0.0, 1.0));
+        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.78 + uExpand * 0.52 + uLaminar * 0.35 + uSilk * 0.34 + uPluck * 0.48, 0.0, 1.0));
         float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.2 + h2 * 5.4) + seed * 61.0), 3.0);
         layerSparkAdd = twinkle * step(0.83, h4) * (uTurbulence * 1.05 + uExpand * 0.55 + uHighSpark * 0.75) * smoothstep(0.32, 0.85, length(pos.xy));
         flowAlphaMul = clamp(mirrorClean * lifeMask * (0.26 + contourPref * 0.74) * dynVis, 0.0, 1.38);
@@ -3045,7 +3085,8 @@
       uStageLight: gl.getUniformLocation(reliefProg, 'uStageLight'),
       uTreble: gl.getUniformLocation(reliefProg, 'uTreble'),
       uSilk: gl.getUniformLocation(reliefProg, 'uSilk'),
-      uAttackSlope: gl.getUniformLocation(reliefProg, 'uAttackSlope')
+      uAttackSlope: gl.getUniformLocation(reliefProg, 'uAttackSlope'),
+      uPluck: gl.getUniformLocation(reliefProg, 'uPluck')
     };
 
     pLocs = {
@@ -3093,7 +3134,8 @@
       uStageLight: gl.getUniformLocation(pointProg, 'uStageLight'),
       uSilk: gl.getUniformLocation(pointProg, 'uSilk'),
       uReverbTail: gl.getUniformLocation(pointProg, 'uReverbTail'),
-      uAttackSlope: gl.getUniformLocation(pointProg, 'uAttackSlope')
+      uAttackSlope: gl.getUniformLocation(pointProg, 'uAttackSlope'),
+      uPluck: gl.getUniformLocation(pointProg, 'uPluck')
     };
 
     quadVbo = gl.createBuffer();
@@ -3240,6 +3282,7 @@
     gl.uniform1f(rLocs.uTreble, audioMetrics.treble);
     gl.uniform1f(rLocs.uSilk, audioMetrics.silk);
     gl.uniform1f(rLocs.uAttackSlope, audioMetrics.attackSlope);
+    gl.uniform1f(rLocs.uPluck, audioMetrics.pluck);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -3292,6 +3335,7 @@
       gl.uniform1f(pLocs.uSilk, audioMetrics.silk);
       gl.uniform1f(pLocs.uReverbTail, audioMetrics.reverbTail);
       gl.uniform1f(pLocs.uAttackSlope, audioMetrics.attackSlope);
+      gl.uniform1f(pLocs.uPluck, audioMetrics.pluck);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -3370,11 +3414,12 @@
     modeVals.den.textContent = state.den.toFixed(2);
     modeVals.sen.textContent = state.sen.toFixed(2);
     modeVals.zom.textContent = state.targetZoom.toFixed(2) + 'x';
-    ['lum', 'den', 'sen', 'zom'].forEach((m) => modeBtns[m].classList.toggle('is-active', state.activeMode === m));
+    modeVals.syn.textContent = state.syncMs + 'ms';
+    ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => modeBtns[m].classList.toggle('is-active', state.activeMode === m));
 
     const v = state.activeMode === 'zom'
       ? Math.max(0.0, Math.min(1.0, (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45))))
-      : state[state.activeMode];
+      : (state.activeMode === 'syn' ? Math.max(0.0, Math.min(1.0, state.syncMs / 360.0)) : state[state.activeMode]);
     dialKnob.style.transform = 'rotate(' + (-135 + v * 270).toFixed(1) + 'deg)';
     dialArcVal.setAttribute('stroke-dashoffset', (ARC_LEN * (1.0 - v)).toFixed(2));
     dialRing.setAttribute('aria-valuenow', v.toFixed(2));
@@ -3403,7 +3448,7 @@
     state.isDraggingDial = true;
     const initNorm = state.activeMode === 'zom'
       ? (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45))
-      : state[state.activeMode];
+      : (state.activeMode === 'syn' ? state.syncMs / 360.0 : state[state.activeMode]);
     lastDetent = Math.round(initNorm * 25);
     dialRing.setPointerCapture(e.pointerId);
   });
@@ -3424,6 +3469,12 @@
       const nextNorm = Math.max(0.0, Math.min(1.0, curNorm + delta / (Math.PI * 1.45)));
       state.targetZoom = Math.exp(Math.log(0.45) + nextNorm * (Math.log(3.20) - Math.log(0.45)));
       const detent = Math.round(nextNorm * 28);
+      if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
+    } else if (state.activeMode === 'syn') {
+      const curNorm = state.syncMs / 360.0;
+      const nextNorm = Math.max(0.0, Math.min(1.0, curNorm + delta / (Math.PI * 1.5)));
+      state.syncMs = Math.round((nextNorm * 360.0) / 10) * 10;
+      const detent = Math.round(state.syncMs / 10);
       if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
     } else {
       const nextVal = Math.max(0.05, Math.min(1.0, state[state.activeMode] + delta / (Math.PI * 1.5)));
@@ -3837,8 +3888,9 @@
         showToast('Linked · ' + sourceName);
       }
     },
-    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail) {
-      state.nativeFftOverride = {
+    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck) {
+      const pkt = {
+        t: performance.now(),
         bass: bass || 0,
         mid: mid || 0,
         treble: treble || 0,
@@ -3848,10 +3900,14 @@
         sustain: typeof sustain === 'number' ? sustain : undefined,
         tonality: typeof tonality === 'number' ? tonality : undefined,
         attackSlope: typeof attackSlope === 'number' ? attackSlope : undefined,
-        reverbTail: typeof reverbTail === 'number' ? reverbTail : undefined
+        reverbTail: typeof reverbTail === 'number' ? reverbTail : undefined,
+        pluck: typeof pluck === 'number' ? pluck : undefined
       };
+      state.nativeFftOverride = pkt;
+      nativeFftRing.push(pkt);
+      if (nativeFftRing.length > 48) nativeFftRing.shift();
     },
-    clearNativeFft() { state.nativeFftOverride = null; }
+    clearNativeFft() { state.nativeFftOverride = null; nativeFftRing.length = 0; }
   };
 
   thumbBtn.addEventListener('click', () => { haptic(6); inputImg.value = ''; inputImg.click(); });
@@ -3966,13 +4022,17 @@
     });
   });
 
-  ['lum', 'den', 'sen', 'zom'].forEach((m) => {
+  ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => {
     modeBtns[m].addEventListener('click', () => {
       haptic(6);
       if (m === 'zom' && state.activeMode === 'zom') {
         state.targetZoom = 1.0;
         savePrefsToIDB();
         showToast('Zoom · 1.00x');
+      } else if (m === 'syn' && state.activeMode === 'syn') {
+        state.syncMs = 0;
+        savePrefsToIDB();
+        showToast('Sync · 0ms');
       }
       state.activeMode = m;
       syncUIState();
@@ -4039,6 +4099,9 @@
         if (typeof prefs.activeVaultId === 'string') state.activeVaultId = prefs.activeVaultId;
         if (typeof prefs.zoom === 'number' && prefs.zoom >= 0.45 && prefs.zoom <= 3.20) {
           state.targetZoom = prefs.zoom; state.zoom = prefs.zoom;
+        }
+        if (typeof prefs.syncMs === 'number' && prefs.syncMs >= 0 && prefs.syncMs <= 360) {
+          state.syncMs = Math.round(prefs.syncMs);
         }
         syncUIState();
         if (!state.hasUserImage && TIERS[state.tierIdx] !== state.buildTargetCount) {
