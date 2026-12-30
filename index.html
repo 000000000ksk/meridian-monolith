@@ -1326,7 +1326,11 @@
     kickPulse: 0.0, snarePulse: 0.0, beatClock: 0.0, rhythmLock: 0.0,
     kickFluxAvg: 0.025, snareFluxAvg: 0.025,
     // Phase 3.18: Physical Acoustic Pressure Wavefront
-    wavePhase: -1.0, waveAmp: 0.0, waveCooldown: 0.0
+    wavePhase: -1.0, waveAmp: 0.0, waveCooldown: 0.0,
+    // Phase 3.19: Physical Momentum, Acoustic Suspension, 3D Orbital Shift & Air Tremor
+    angularVel: 0.14, orbitPhase: 0.0, airViscosity: 0.18,
+    orbitMode: 0.30, orbitTilt: 0.22, orbitDir: 1.0, orbitDirTarget: 1.0, dirFlipCooldown: 0.0,
+    inhale: 0.0, gravity: 0.0, heatHaze: 0.0, shimmer: 0.0
   };
 
   function ensureAudioContext() {
@@ -1854,6 +1858,80 @@
         )) * (mode === 2 ? 0.42 : 1.0)
       : 0.0;
     audioMetrics.turbulence += (turbRaw - audioMetrics.turbulence) * Math.min(1.0, dt * (turbRaw > audioMetrics.turbulence ? 6.2 : 1.45));
+
+    // Phase 3.19: Physical Momentum, Acoustic Suspension, 3D Orbital Shift & Air Tremor
+    const energySlope = hasSignal ? Math.max(0.0, audioMetrics.shortEnergy - audioMetrics.longEnergy) * 3.4 : 0.0;
+    const viscTarget = hasSignal
+      ? Math.max(0.0, Math.min(1.0,
+          audioMetrics.breakFreeze * 0.96 +
+          (1.0 - audioMetrics.quietGate) * 0.48 +
+          audioMetrics.reverbTail * (1.0 - audioMetrics.rhythmLock) * 0.28
+        ))
+      : 0.78;
+    audioMetrics.airViscosity += (viscTarget - audioMetrics.airViscosity) * Math.min(1.0, dt * (viscTarget > audioMetrics.airViscosity ? 7.2 : 3.2));
+
+    // Angular momentum (accelerando on rising energy/rhythm, inertial glide on decay, brake on silence/breaks)
+    const impulseAccel = hasSignal
+      ? (audioMetrics.snarePulse * 0.42 + audioMetrics.pluck * 0.34 + audioMetrics.attackSlope * 0.28 + energySlope * 0.65)
+      : 0.0;
+    const targetAngVel = hasSignal
+      ? (0.10 + audioMetrics.climax * 0.78 + audioMetrics.rhythmLock * 0.36 + audioMetrics.turbulence * 0.55 + impulseAccel) * (1.0 - audioMetrics.airViscosity * 0.88) * (mode === 2 ? 0.35 : 1.0)
+      : 0.03;
+    const accelRate = targetAngVel > audioMetrics.angularVel ? 3.8 : (0.75 + audioMetrics.airViscosity * 4.2);
+    audioMetrics.angularVel += (targetAngVel - audioMetrics.angularVel) * Math.min(1.0, dt * accelRate);
+
+    // Tidal orbital direction reversal on major phrasing turns (majestic, never jittery)
+    audioMetrics.dirFlipCooldown = Math.max(0.0, audioMetrics.dirFlipCooldown - dt);
+    if (bigImpact && audioMetrics.dirFlipCooldown <= 0.0) {
+      audioMetrics.orbitDirTarget = -audioMetrics.orbitDirTarget;
+      audioMetrics.dirFlipCooldown = 9.0;
+    }
+    audioMetrics.orbitDir += (audioMetrics.orbitDirTarget - audioMetrics.orbitDir) * Math.min(1.0, dt * 0.65);
+    audioMetrics.orbitPhase += dt * audioMetrics.angularVel * audioMetrics.orbitDir;
+
+    // 3D Orbital Mode: 0 = Thermal Rising Drift (piano/silk/high tonality) <-> 1 = Tilted Orbital Vortex (strings/rhythm/climax)
+    const orbitModeTarget = hasSignal
+      ? Math.max(0.0, Math.min(1.0,
+          audioMetrics.rhythmLock * 0.62 +
+          audioMetrics.climax * 0.55 +
+          audioMetrics.turbulence * 0.48 -
+          audioMetrics.silk * 0.52 -
+          Math.max(0.0, audioMetrics.tonality - 0.62) * 0.45
+        ))
+      : 0.15;
+    audioMetrics.orbitMode += (orbitModeTarget - audioMetrics.orbitMode) * Math.min(1.0, dt * 1.35);
+
+    const panBias = audioMetrics.vocalPan * 0.35 + audioMetrics.drumPan * 0.25;
+    const tiltTarget = (0.18 + audioMetrics.orbitMode * 0.36 + (audioMetrics.pitch - 0.5) * 0.28) * audioMetrics.orbitDir + panBias * 0.22;
+    audioMetrics.orbitTilt += (tiltTarget - audioMetrics.orbitTilt) * Math.min(1.0, dt * 1.2);
+
+    // Inhale (pre-drop tension / break pull) <-> Exhale (climax / release Z-expansion)
+    const inhaleTarget = hasSignal
+      ? (audioMetrics.breakFreeze * 0.55 + Math.max(0.0, energySlope - 0.12) * (1.0 - audioMetrics.climax) * 0.42 - audioMetrics.releaseBurst * 0.85 - audioMetrics.climax * 0.48)
+      : 0.0;
+    audioMetrics.inhale += (inhaleTarget - audioMetrics.inhale) * Math.min(1.0, dt * 3.2);
+
+    // Gravity shift: heavy bass sinks gently (+), high pitch/treble/climax lifts buoyantly (-)
+    const gravTarget = hasSignal
+      ? Math.max(-1.0, Math.min(1.0, audioMetrics.bass * 0.72 - (audioMetrics.pitch - 0.45) * 0.95 - audioMetrics.treble * 0.45 - audioMetrics.climax * 0.32))
+      : -0.08;
+    audioMetrics.gravity += (gravTarget - audioMetrics.gravity) * Math.min(1.0, dt * 1.8);
+
+    // Real Air Tremor: Low-frequency Heat-Haze refraction + High-frequency Harmonic Tuning-Fork Shimmer
+    const hazeTarget = hasSignal
+      ? Math.max(0.0, Math.min(1.0, audioMetrics.bass * 0.58 + audioMetrics.kickPulse * 0.52 + audioMetrics.waveAmp * 0.48)) * (mode === 2 ? 0.30 : 1.0)
+      : 0.0;
+    audioMetrics.heatHaze += (hazeTarget - audioMetrics.heatHaze) * Math.min(1.0, dt * (hazeTarget > audioMetrics.heatHaze ? 8.5 : 3.2));
+
+    const shimTarget = hasSignal
+      ? Math.max(0.0, Math.min(1.0,
+          audioMetrics.treble * 0.65 +
+          Math.max(0.0, audioMetrics.pitch - 0.48) * 0.75 * audioMetrics.tonality +
+          audioMetrics.snarePulse * 0.45 +
+          audioMetrics.pluck * 0.38
+        )) * (mode === 2 ? 0.35 : 1.0)
+      : 0.0;
+    audioMetrics.shimmer += (shimTarget - audioMetrics.shimmer) * Math.min(1.0, dt * (shimTarget > audioMetrics.shimmer ? 10.0 : 4.0));
 
     // Laminar flow: smooth coherent glide during sustained vocals/melodies (yields cleanly to turbulence on drops)
     const lamRaw = hasSignal
@@ -2445,6 +2523,11 @@
     uniform float uBeatClock;
     uniform float uWavePhase;
     uniform float uWaveAmp;
+    uniform float uOrbitPhase;
+    uniform float uOrbitMode;
+    uniform float uHeatHaze;
+    uniform float uInhale;
+    uniform float uGravity;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -2661,7 +2744,16 @@
       float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
       float baseY = -spanY + 0.08;
 
-      vec4 mainCol = evalSpecimen(p - vec2(0.0, 0.08) + specimenPan, tiltShift, 0.0);
+      // Phase 3.19: Low-frequency acoustic heat-haze refraction around specimen perimeter (keeps core crisp)
+      vec2 sp = p - vec2(0.0, 0.08) + specimenPan;
+      float spRad = length(sp);
+      float hazeMask = smoothstep(0.32, 0.82, spRad) * uHeatHaze;
+      vec2 hazeDisp = vec2(
+        sin(sp.y * 16.0 - uTime * 7.2 + uOrbitPhase * 2.0),
+        cos(sp.x * 15.0 + uTime * 6.4 - uOrbitPhase * 1.7)
+      ) * 0.0036 * hazeMask;
+
+      vec4 mainCol = evalSpecimen(sp + hazeDisp, tiltShift, 0.0);
 
       vec4 reflCol = vec4(0.0);
       if (p.y < baseY && p.y > baseY - 0.62) {
@@ -2669,40 +2761,72 @@
         float drumDist = abs(p.x - uDrumPan * 0.72);
         float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
         float silkRipple = sin(dist * 42.0 - uTime * 0.85) * 0.0016 * uSilk;
-        float pressureRing = (uWavePhase >= 0.0) ? sin((dist * 2.4 - uWavePhase * 1.8) * 14.0) * exp(-pow((dist * 1.8 - uWavePhase) / 0.35, 2.0)) * uWaveAmp * 0.008 : 0.0;
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + pressureRing;
+        float pressureRing = (uWavePhase >= 0.0) ? sin((dist * 2.4 - uWavePhase * 1.8) * 14.0) * exp(-pow((dist * 1.8 - uWavePhase) / 0.35, 2.0)) * uWaveAmp * 0.009 : 0.0;
+        float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + pressureRing + hazeRipple;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
         reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * exp(-dist * 4.4);
       }
 
-      // Subtle obsidian horizon sheen (clean during quiet sections; brief floor pulse only on heavy drops)
+      // Subtle obsidian horizon sheen
       float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.8, 2.0)) * uDrumHit * uClimax;
-      float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.10 + uBass * 0.05 + drumSpot * 0.24);
+      float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.09 + uBass * 0.05 + drumSpot * 0.22);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
 
-      // Phase 3.18: Subsurface acoustic light wave sweeping across the grounded monolith (instead of shaking its size)
-      float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
+      // Subsurface acoustic light wave sweeping across the grounded monolith (zero jittery scaling)
+      float eyeCare = uPreset >= 4.5 ? 0.56 : (uPreset >= 3.5 ? 0.80 : 1.0);
       float radialP = length(p - vec2(0.0, 0.08));
       float waveLight = (uWavePhase >= 0.0) ? exp(-pow((radialP - uWavePhase * 1.15) / 0.28, 2.0)) * uWaveAmp * 0.22 * eyeCare : 0.0;
       float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + waveLight + uKick * 0.08 * eyeCare;
       mainCol.rgb *= stageGain;
       reflCol.rgb *= mix(0.76, 0.76 + 0.36 * eyeCare, uStageLight) + waveLight * 0.90;
 
-      // Deep backlight aura: near-invisible in quiet void, blooms wide behind specimen on drops & choruses
+      // Phase 3.19: Seamless Volumetric Fluid Mist (Ink-in-Water / Aurora Cloud, ZERO thin lines & ZERO circular clip edge)
       vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
       float vocalBreath = uVocal * uSustain;
-      float auraRad = length(p - vec2(uDrumPan * 0.06, 0.06 + (uPitch - 0.48) * 0.12));
-      float auraStrength = (uStageLight * (0.14 + uClimax * 0.24) + vocalBreath * 0.08 + uSilk * 0.14) * (uPreset >= 4.5 ? 0.65 : 1.0);
-      float auraGlow = exp(-auraRad * mix(1.85, 1.12, max(uStageLight, uSilk * 0.75))) * smoothstep(2.20, 0.18, auraRad) * auraStrength;
-      vec3 backAura = auraHue * auraGlow * (1.0 - mainCol.a * 0.85);
+      vec2 mp = p - vec2(uDrumPan * 0.07, 0.08 + (uPitch - 0.48) * 0.12 - uGravity * 0.09);
+      // Inhale pulls mist slightly inward; Exhale/Climax expands it smoothly
+      mp *= (1.0 + uInhale * 0.14);
+      // Rotate mist field gently with physical orbital momentum
+      float mCos = cos(uOrbitPhase * 0.38);
+      float mSin = sin(uOrbitPhase * 0.38);
+      vec2 mr = vec2(mp.x * mCos - mp.y * mSin, mp.x * mSin + mp.y * mCos);
+      // Thermal drift upward when orbitMode is low (quiet/silk/piano)
+      mr.y -= uTime * (0.14 * (1.0 - uOrbitMode * 0.65));
+      // 2-octave continuous domain-warped curl mist (pure volumetric cloud, never lines)
+      vec2 w1 = vec2(
+        sin(mr.y * 2.1 + uOrbitPhase * 0.65 + uTime * 0.22),
+        cos(mr.x * 1.9 - uOrbitPhase * 0.55 - uTime * 0.18)
+      ) * (0.34 + uOrbitMode * 0.26 + uHeatHaze * 0.18);
+      vec2 mr2 = mr + w1;
+      float nA = sin(mr2.x * 2.4 + mr2.y * 1.7 + uTime * 0.28) * cos(mr2.y * 2.1 - mr2.x * 1.5 - uOrbitPhase * 0.42);
+      float nB = sin(mr2.x * 4.2 - mr2.y * 3.4 - uTime * 0.36) * 0.5 + 0.5;
+      float mistCloud = smoothstep(-0.35, 0.92, nA * 0.65 + nB * 0.55);
+
+      // Seamless Gaussian exponential falloff into pure #030304 OLED black (ZERO circular cutoff ring)
+      float mistR2 = dot(mp, mp);
+      float mistFalloff = exp(-mistR2 * mix(1.45, 0.62, clamp(uStageLight * 0.55 + uClimax * 0.45 + uSilk * 0.35, 0.0, 1.0)));
+      // Keep obsidian mirror floor cleanly legible
+      float mistFloorFade = smoothstep(baseY - 0.55, baseY + 0.18, p.y);
+      // Compression wave illuminates & thickens the mist as it passes
+      float mistWave = (uWavePhase >= 0.0) ? exp(-pow((sqrt(mistR2) - uWavePhase * 1.25) / 0.34, 2.0)) * uWaveAmp * 0.45 : 0.0;
+      float mistStrength = (0.045 + uStageLight * 0.13 + uClimax * 0.20 + vocalBreath * 0.11 + uSilk * 0.13 + mistWave * 0.24) * eyeCare;
+      float mistVal = mistFalloff * mistFloorFade * (0.32 + mistCloud * 0.82) * mistStrength;
+      // Rich volumetric tint (slight warm/cool depth variation inside the mist)
+      vec3 mistCol = auraHue * (0.85 + nB * 0.32) * mistVal;
+      // Foreground whisper veil lightly washes across edges of the monolith during swells
+      vec3 foreVeil = mistCol * (0.14 + uClimax * 0.16) * smoothstep(0.18, 0.88, radialP);
+      vec3 backMist = mistCol * (1.0 - mainCol.a * 0.88);
 
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
-      outCol.rgb += backAura + hCol * horizon;
-      outCol.a = clamp(outCol.a + auraGlow * 0.85 + horizon, 0.0, 1.0);
+      outCol.rgb += backMist + foreVeil + hCol * horizon;
+      // Premultiplied-safe luminance-matched alpha: NEVER leaves a grey circular boundary over pure black
+      float mistAlpha = clamp(max(backMist.r, max(backMist.g, backMist.b)) * 1.15, 0.0, 0.65);
+      outCol.a = clamp(max(outCol.a, mistAlpha) + horizon * 0.85, 0.0, 1.0);
 
-      if (outCol.a <= 0.003) discard;
+      if (outCol.a <= 0.002) discard;
       gl_FragColor = outCol;
     }
   `;
@@ -2762,6 +2886,14 @@
     uniform float uBeatClock;
     uniform float uWavePhase;
     uniform float uWaveAmp;
+    uniform float uOrbitPhase;
+    uniform float uOrbitMode;
+    uniform float uOrbitTilt;
+    uniform float uOrbitDir;
+    uniform float uAirVis;
+    uniform float uInhale;
+    uniform float uGravity;
+    uniform float uShimmer;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2772,6 +2904,7 @@
     varying float vSpark;
     varying float vFlow;
     varying float vFlowAng;
+    varying float vBokeh;
 
     vec3 applyLuxuryMineral(vec3 srcRgb, float luma, vec3 p, float edge, float glint) {
       float bandA = sin(p.y * 5.8 + p.x * 3.8 + p.z * 2.8) * 0.5 + 0.5;
@@ -2863,84 +2996,108 @@
       float vocalBreath = uVocal * uSustain;
       vFlow = isSpatial;
       vFlowAng = 0.0;
+      vBokeh = 0.0;
 
       if (isSpatial > 0.5) {
-        // Phase 3.18: 3-Layer Sandwich Space (Foreground Veil / Perimeter Vortex / Deep Atmosphere)
-        // + 14 Coherent Fluid Filaments + Physical Acoustic Pressure Wavefront
-        float h1 = fract(seed * 19.31);
-        float h2 = fract(seed * 47.17);
-        float h3 = fract(seed * 83.41);
-        float h4 = fract(seed * 11.73);
+        // Phase 3.19: PERMANENT NO-LINE VOLUMETRIC 3D STARDUST & DEPTH-OF-FIELD BOKEH
+        // Zero 1D stream/filament alignment; pure continuous 3D density cloud + physical orbital field
+        float h1 = fract(sin(seed * 127.1 + aPosTo.x * 31.7) * 43758.5453);
+        float h2 = fract(sin(seed * 269.5 + aPosTo.y * 57.3) * 24634.6345);
+        float h3 = fract(sin(seed * 419.2 + aPosTo.z * 83.1) * 19283.4719);
+        float h4 = fract(seed * 17.37 + h1 * 0.6180339);
+        float h5 = fract(seed * 53.91 + h2 * 0.3819660);
 
-        // Quantize into 14 coherent filament streams so pure points form visible sweeping fluid ribbons
-        float streamId = floor(h1 * 14.0);
-        float sPhase = streamId * 0.44879895; // 2*PI / 14
-        float sHash = fract(sin(streamId * 12.9898) * 43758.5453);
-        float ribbonSpread = (h3 - 0.5) * 0.068;
+        // 3 Volumetric Depth Zones: Foreground Soft Bokeh (<0.22), Mid-Focus Stardust (0.22..0.72), Deep Bokeh Cloud (>=0.72)
+        float isFore = 1.0 - step(0.22, h4);
+        float isMid  = step(0.22, h4) * (1.0 - step(0.72, h4));
+        float isDeep = step(0.72, h4);
 
-        // 3 Depth Zones: Foreground Veil (h4 < 0.28), Perimeter Vortex (0.28..0.68), Deep Atmosphere (> 0.68)
-        float isFore = 1.0 - step(0.28, h4);
-        float isPerim = step(0.28, h4) * (1.0 - step(0.68, h4));
-        float isDeep = step(0.68, h4);
+        // Continuous uncorrelated 3D spherical/cylindrical scatter (impossible to form thin lines)
+        float azim0 = h1 * 6.2831853;
+        float radBase = isFore * mix(0.22, 1.25, sqrt(h2))
+                      + isMid  * mix(0.46, 1.55, sqrt(h2))
+                      + isDeep * mix(0.35, 1.92, sqrt(h2));
+        float elev0 = (h3 - 0.5) * (isFore * 1.45 + isMid * 1.85 + isDeep * 2.25);
 
-        float fluidAct = clamp(uLaminar * 0.85 + uTurbulence * 1.15 + uExpand * 0.55 + uSilk * 0.45, 0.0, 1.0);
-        float advClock = uBeatClock * 0.42 + uTime * (0.26 + uSilk * 0.10);
-        float life = fract(h2 + uFlowTime * (0.14 + sHash * 0.12) * (0.35 + fluidAct * 0.85));
+        // Inhale (pre-drop pull) <-> Exhale (climax Z & radial expansion)
+        float radScale = max(0.55, 1.0 - uInhale * 0.16 + uExpand * 0.24 + uClimax * 0.14);
+        float rad = radBase * radScale;
 
-        // Anchor each filament tightly around & across the monolith (no longer lost far off-screen)
-        float baseAng = sPhase + life * (1.85 + uPitch * 1.25 + uClimax * 0.90) * (sHash > 0.5 ? 1.0 : -1.0) + advClock * (0.22 + isPerim * 0.18);
-        float foreR = mix(0.18, 0.78, fract(h2 + sHash));
-        float perimR = mix(0.56, 1.04, fract(h2 * 1.3 + sHash)) + uExpand * 0.26;
-        float deepR = mix(0.45, 1.28, fract(h2 * 0.9 + sHash)) + uExpand * 0.48;
-        float orbitR = isFore * foreR + isPerim * perimR + isDeep * deepR;
-
-        // Helical pitch elevation (solo violin / high strings glide gracefully upward around the monolith)
-        float pitchLift = (uPitch - 0.48) * (0.24 + isPerim * 0.22 + uSilk * 0.18);
-        vec2 ribbonCenter = vec2(cos(baseAng) * orbitR, sin(baseAng) * orbitR * 0.82 + 0.08 + pitchLift);
-        vec2 ribbonTan = vec2(-sin(baseAng), cos(baseAng));
-        vec2 ribbonNorm = vec2(cos(baseAng), sin(baseAng));
-
-        // Shared macro 3D Curl-Noise field per filament (creates organic smoky/liquid vortices)
-        vec3 fq = vec3(ribbonCenter * 1.85, sHash * 3.14 + advClock * 0.32);
-        float curlX = sin(fq.y * 2.1 + fq.z * 1.6) - cos(fq.z * 1.9 - fq.x * 1.4);
-        float curlY = cos(fq.x * 1.9 - fq.z * 1.7) + sin(fq.z * 2.1 + fq.y * 1.5);
-        float curlZ = sin(fq.x * 2.0 + fq.y * 1.8) - cos(fq.y * 1.7 - fq.x * 1.5);
-        float curlAmp = (0.065 + uLaminar * 0.085 + uTurbulence * 0.16 + uSilk * 0.075) * (1.0 - uBreakFreeze * 0.55);
-
-        // Foreground sweeps gently across the face of the album; Deep expands in Z-depth during crescendos
-        float zLayer = isFore * (0.22 + 0.38 * sin(life * 3.14159) + uExpand * 0.26)
-                     + isPerim * (-0.08 + 0.28 * cos(baseAng * 2.0 + sPhase) + uClimax * 0.16)
-                     + isDeep * (-0.28 - 0.52 * sin(life * 3.14159) - uExpand * 0.42);
-
-        vec3 filPos = vec3(
-          ribbonCenter + ribbonNorm * ribbonSpread + vec2(curlX, curlY) * curlAmp,
-          zLayer + curlZ * (0.10 + uTurbulence * 0.16 + uClimax * 0.14)
+        // Mode A: Thermal Rising Drift (quiet piano / silk / high tonality)
+        float driftSpeed = (0.08 + h5 * 0.09) * (1.0 - uAirVis * 0.85);
+        float riseY = fract(h3 + uFlowTime * driftSpeed * (1.0 - uGravity * 0.45)) * 2.4 - 1.12;
+        vec3 thermalPos = vec3(
+          cos(azim0 + uTime * 0.06 * (h5 - 0.5)) * rad * 0.92 + uWindX * 0.22,
+          riseY + 0.08 - uGravity * 0.18,
+          isFore * (0.26 + h5 * 0.34) + isMid * ((h5 - 0.5) * 0.52) + isDeep * (-0.34 - h5 * 0.58)
         );
 
-        // Blend from quiet specimen-hugging rest into coherent 3-layer fluid space
-        float restMix = smoothstep(0.03, 0.34, fluidAct + uKick * 0.35 + uSnare * 0.35 + uPluck * 0.30);
-        float breakPull = 1.0 - uBreakFreeze * 0.10;
-        vec3 restPos = pos * vec3(breakPull, breakPull, 1.0) + vec3(ribbonNorm * 0.03 * sin(uTime * 0.5 + sPhase), (h4 - 0.5) * 0.14);
-        pos = mix(restPos, filPos, mix(0.28, 1.0, restMix));
+        // Mode B: Tilted 3D Orbital Cloud (strings accelerando / rhythmLock / climax)
+        // Each particle has independent angular velocity based on its own radius (Keplerian shear -> lush nebula, zero wires)
+        float keplerRate = 1.0 / (0.65 + rad * 0.72);
+        float orbAng = azim0 + uOrbitPhase * (0.55 + keplerRate * 0.85) + (h5 - 0.5) * 0.65;
+        float thickY = elev0 * (0.48 + uClimax * 0.22) - uGravity * 0.16;
+        vec3 orbFlat = vec3(cos(orbAng) * rad, thickY, sin(orbAng) * rad * 0.72);
+        // Tilt the 3D orbital plane dynamically with uOrbitTilt & vocal/drum pan
+        float ct = cos(uOrbitTilt), st = sin(uOrbitTilt);
+        vec3 orbPos = vec3(
+          orbFlat.x * ct - orbFlat.y * st,
+          orbFlat.x * st + orbFlat.y * ct + 0.08 + (uPitch - 0.48) * 0.20,
+          orbFlat.z + isFore * 0.32 - isDeep * 0.42
+        );
 
-        // Physical Acoustic Pressure Wavefront: compresses & pushes 3D filaments outward & forward in Z as wave passes
+        // Smoothly interpolate between Thermal Drift and Tilted Orbital Cloud
+        vec3 cloudPos = mix(thermalPos, orbPos, smoothstep(0.05, 0.92, uOrbitMode));
+
+        // Continuous 3D Macro Curl-Noise Turbulence (creates organic cloud clumps & empty voids — never 1D strings)
+        vec3 cq = cloudPos * 1.35 + vec3(uOrbitPhase * 0.24, -uTime * 0.16, uOrbitPhase * 0.19);
+        vec3 curlVec = vec3(
+          sin(cq.y * 1.9 + cq.z * 1.4) - cos(cq.z * 1.7 - cq.x * 1.3),
+          cos(cq.x * 1.8 - cq.z * 1.6) + sin(cq.z * 1.9 + cq.y * 1.4),
+          sin(cq.x * 1.7 + cq.y * 1.6) - cos(cq.y * 1.5 - cq.x * 1.4)
+        );
+        float curlAmp = (0.08 + uLaminar * 0.09 + uTurbulence * 0.22 + uSilk * 0.10) * (1.0 - uAirVis * 0.55);
+        cloudPos += curlVec * curlAmp;
+
+        // Z-Depth expansion on orchestral crescendos (expands toward & away from viewer rather than off-screen)
+        cloudPos.z *= (1.0 + uExpand * 0.38 + uClimax * 0.26);
+
+        // Physical Acoustic Pressure Wavefront (compression wave sweeping outward & forward in Z)
+        float waveBoost = 0.0;
         if (uWavePhase >= 0.0) {
-          float pRad = length(pos.xy - vec2(0.0, 0.08));
-          float wEnv = exp(-pow((pRad - uWavePhase * 1.25) / 0.26, 2.0)) * uWaveAmp;
-          vec2 wDir = normalize(pos.xy - vec2(0.0, 0.08) + vec2(0.001));
-          pos.xy += wDir * wEnv * (0.14 + isPerim * 0.10);
-          pos.z += wEnv * (0.22 + isFore * 0.14);
+          float pRad = length(cloudPos.xy - vec2(0.0, 0.08));
+          float wEnv = exp(-pow((pRad - uWavePhase * 1.35) / 0.30, 2.0)) * uWaveAmp;
+          vec2 wDir = normalize(cloudPos.xy - vec2(0.0, 0.08) + vec2(0.001));
+          cloudPos.xy += wDir * wEnv * 0.15;
+          cloudPos.z += wEnv * (0.24 + isFore * 0.14);
+          waveBoost = wEnv;
         }
 
-        // Keep obsidian mirror floor cleanly unobstructed
-        float mirrorClean = smoothstep(-0.84, -0.46, pos.y);
-        float lifeMask = smoothstep(0.0, 0.16, life) * (1.0 - smoothstep(0.62, 1.0, life));
-        // Foreground veil stays delicately translucent so artwork stays crisp while visibly immersed in fluid
-        float foreTrans = mix(1.0, 0.58 + uClimax * 0.22, isFore);
-        float dynVis = mix(0.18, 1.38, clamp(uStageLight * 0.72 + uExpand * 0.48 + uLaminar * 0.36 + uSilk * 0.42 + uWaveAmp * 0.45 + uSnare * 0.42, 0.0, 1.0));
-        float twinkle = pow(0.5 + 0.5 * sin(uTime * (3.6 + h2 * 4.8) + seed * 61.0), 3.0);
-        layerSparkAdd = twinkle * step(0.84, h4) * (uTurbulence * 0.90 + uSnare * 0.85 + uPluck * 0.65 + uHighSpark * 0.70);
-        flowAlphaMul = clamp(mirrorClean * mix(0.55, lifeMask * 1.38, restMix) * foreTrans * dynVis, 0.0, 1.35);
+        // High-Frequency Harmonic Micro-Vibration Shimmer (tuning-fork air tremor on violins/overtones)
+        if (uShimmer > 0.02) {
+          float shimFreq = uTime * (26.0 + h1 * 18.0) + seed * 97.0;
+          vec2 shimVec = vec2(sin(shimFreq), cos(shimFreq * 1.13)) * 0.0052 * uShimmer * (0.45 + isMid * 0.65);
+          cloudPos.xy += shimVec;
+        }
+
+        pos = cloudPos;
+
+        // Depth-of-Field Bokeh factor: foreground & far-background particles become soft velvety bokeh orbs; mid-plane stays crisp stardust
+        float dofDist = abs(pos.z - 0.02);
+        vBokeh = clamp(smoothstep(0.22, 0.72, dofDist) * (0.45 + isFore * 0.55 + isDeep * 0.55), 0.0, 1.0);
+
+        // Keep obsidian mirror floor cleanly unobstructed + seamless distance fade (no hard circular rim)
+        float mirrorClean = smoothstep(-0.92, -0.44, pos.y);
+        float cloudR2 = dot(pos.xy - vec2(0.0, 0.08), pos.xy - vec2(0.0, 0.08));
+        float seamlessFade = exp(-cloudR2 * 0.28);
+        // Density clump modulation so cloud feels like real mist/nebula with denser & sparser pockets
+        float clumpMod = 0.58 + 0.48 * sin(cq.x * 1.4 + cq.y * 1.2);
+        // Foreground bokeh stays delicately translucent so artwork stays crisp
+        float foreTrans = mix(1.0, 0.42 + uClimax * 0.18, isFore);
+        float dynVis = mix(0.20, 1.28, clamp(uStageLight * 0.65 + uExpand * 0.42 + uLaminar * 0.34 + uSilk * 0.44 + waveBoost * 0.55 + uSnare * 0.36 + uShimmer * 0.28, 0.0, 1.0));
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * (3.2 + h2 * 5.4) + seed * 61.0), 3.0);
+        layerSparkAdd = twinkle * step(0.86, h5) * (1.0 - vBokeh * 0.75) * (uTurbulence * 0.85 + uSnare * 0.85 + uPluck * 0.70 + uShimmer * 0.80);
+        flowAlphaMul = clamp(mirrorClean * seamlessFade * clumpMod * foreTrans * dynVis * (1.0 - vBokeh * 0.32), 0.0, 1.28);
       } else {
         // ANCHORED SPECIMEN CORE (64%): Calm, monumental & grounded (zero jittery beat-scaling)
         float phase = uTime * (0.38 + seed * 0.28) + seed * 6.28318;
@@ -3007,10 +3164,10 @@
       float chromaSizeBoost = mix(1.0, 1.08 + isFlash * 0.14 + edge * 0.08, isChroma);
       float sparkSizeBoost = 1.0 + vSpark * (0.48 + isChroma * 0.22);
       // Ultra-fine sand-grain sizing for spatial wind strata: sharpens density & keeps 240K at 60fps
-      float spatialSizeScale = isSpatial > 0.5 ? (0.66 + 0.24 * fract(seed * 73.1)) : 0.90;
+      float spatialSizeScale = isSpatial > 0.5 ? (0.62 + 0.26 * fract(seed * 73.1) + vBokeh * 1.45) : 0.90;
       float ptSize = baseSize * spatialSizeScale * (0.84 + 0.15 * invZ) * (1.0 + isFlash * (uBass * 0.22 + glint * 0.36 + vocalBreath * 0.16)) * chromaSizeBoost * sparkSizeBoost;
       float maxPt = isSpatial > 0.5
-        ? mix(2.15, 2.95, step(0.35, vSpark))
+        ? mix(mix(2.05, 2.95, step(0.35, vSpark)), 5.8, vBokeh)
         : mix(1.65 + isChroma * 0.25, 3.2 + isChroma * 0.45, max(isFlash, step(0.25, vSpark)));
       gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
 
@@ -3041,6 +3198,7 @@
     varying float vSpark;
     varying float vFlow;
     varying float vFlowAng;
+    varying float vBokeh;
 
     void main() {
       if (vAlpha <= 0.005) discard;
@@ -3051,10 +3209,12 @@
 
       float shape = 0.0;
       if (vFlow > 0.5) {
-        // Pure ultra-fine mineral dust grain (zero pasted lines/sticks; wind forms emergently from point density)
+        // Pure stardust grain <-> velvety Depth-of-Field Gaussian bokeh orb (PERMANENT ZERO LINES)
         float d = length(p);
-        shape = smoothstep(0.47, 0.02, d);
-        shape = shape * shape;
+        float crispDot = smoothstep(0.46, 0.02, d);
+        crispDot *= crispDot;
+        float softOrb = exp(-d * d * 10.5) * smoothstep(0.50, 0.18, d);
+        shape = mix(crispDot, softOrb * 0.72, vBokeh);
       } else if (vLayer > 1.5 && vLayer < 2.5) {
         float slit = abs(rp.y) * 6.4 + abs(rp.x) * 0.96;
         float core = length(rp) * 2.8;
@@ -3162,7 +3322,12 @@
       uSnare: gl.getUniformLocation(reliefProg, 'uSnare'),
       uBeatClock: gl.getUniformLocation(reliefProg, 'uBeatClock'),
       uWavePhase: gl.getUniformLocation(reliefProg, 'uWavePhase'),
-      uWaveAmp: gl.getUniformLocation(reliefProg, 'uWaveAmp')
+      uWaveAmp: gl.getUniformLocation(reliefProg, 'uWaveAmp'),
+      uOrbitPhase: gl.getUniformLocation(reliefProg, 'uOrbitPhase'),
+      uOrbitMode: gl.getUniformLocation(reliefProg, 'uOrbitMode'),
+      uHeatHaze: gl.getUniformLocation(reliefProg, 'uHeatHaze'),
+      uInhale: gl.getUniformLocation(reliefProg, 'uInhale'),
+      uGravity: gl.getUniformLocation(reliefProg, 'uGravity')
     };
 
     pLocs = {
@@ -3216,7 +3381,15 @@
       uSnare: gl.getUniformLocation(pointProg, 'uSnare'),
       uBeatClock: gl.getUniformLocation(pointProg, 'uBeatClock'),
       uWavePhase: gl.getUniformLocation(pointProg, 'uWavePhase'),
-      uWaveAmp: gl.getUniformLocation(pointProg, 'uWaveAmp')
+      uWaveAmp: gl.getUniformLocation(pointProg, 'uWaveAmp'),
+      uOrbitPhase: gl.getUniformLocation(pointProg, 'uOrbitPhase'),
+      uOrbitMode: gl.getUniformLocation(pointProg, 'uOrbitMode'),
+      uOrbitTilt: gl.getUniformLocation(pointProg, 'uOrbitTilt'),
+      uOrbitDir: gl.getUniformLocation(pointProg, 'uOrbitDir'),
+      uAirVis: gl.getUniformLocation(pointProg, 'uAirVis'),
+      uInhale: gl.getUniformLocation(pointProg, 'uInhale'),
+      uGravity: gl.getUniformLocation(pointProg, 'uGravity'),
+      uShimmer: gl.getUniformLocation(pointProg, 'uShimmer')
     };
 
     quadVbo = gl.createBuffer();
@@ -3369,6 +3542,11 @@
     gl.uniform1f(rLocs.uBeatClock, audioMetrics.beatClock);
     gl.uniform1f(rLocs.uWavePhase, audioMetrics.wavePhase);
     gl.uniform1f(rLocs.uWaveAmp, audioMetrics.waveAmp);
+    gl.uniform1f(rLocs.uOrbitPhase, audioMetrics.orbitPhase);
+    gl.uniform1f(rLocs.uOrbitMode, audioMetrics.orbitMode);
+    gl.uniform1f(rLocs.uHeatHaze, audioMetrics.heatHaze);
+    gl.uniform1f(rLocs.uInhale, audioMetrics.inhale);
+    gl.uniform1f(rLocs.uGravity, audioMetrics.gravity);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -3427,6 +3605,14 @@
       gl.uniform1f(pLocs.uBeatClock, audioMetrics.beatClock);
       gl.uniform1f(pLocs.uWavePhase, audioMetrics.wavePhase);
       gl.uniform1f(pLocs.uWaveAmp, audioMetrics.waveAmp);
+      gl.uniform1f(pLocs.uOrbitPhase, audioMetrics.orbitPhase);
+      gl.uniform1f(pLocs.uOrbitMode, audioMetrics.orbitMode);
+      gl.uniform1f(pLocs.uOrbitTilt, audioMetrics.orbitTilt);
+      gl.uniform1f(pLocs.uOrbitDir, audioMetrics.orbitDir);
+      gl.uniform1f(pLocs.uAirVis, audioMetrics.airViscosity);
+      gl.uniform1f(pLocs.uInhale, audioMetrics.inhale);
+      gl.uniform1f(pLocs.uGravity, audioMetrics.gravity);
+      gl.uniform1f(pLocs.uShimmer, audioMetrics.shimmer);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
