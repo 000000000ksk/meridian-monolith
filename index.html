@@ -1000,7 +1000,10 @@
     vaultItems: [],
     lastNativeArtwork: null,
     currentImageDims: '',
-    syncMs: 0
+    syncMs: 0,
+    isBluetoothAudio: false,
+    btSyncMs: 180,
+    wiredSyncMs: 0
   };
 
   /* =========================================================================
@@ -1263,7 +1266,7 @@
         tx.objectStore('settings').put({
           id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut,
           lum: state.lum, den: state.den, sen: state.sen,
-          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs
+          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -1321,7 +1324,9 @@
     // Phase 3.16-3.17: Zero-latency pluck + Adaptive Beat-Locked Rhythm Engine
     pluck: 0.0, waveRmsAvg: 0.04,
     kickPulse: 0.0, snarePulse: 0.0, beatClock: 0.0, rhythmLock: 0.0,
-    kickFluxAvg: 0.025, snareFluxAvg: 0.025
+    kickFluxAvg: 0.025, snareFluxAvg: 0.025,
+    // Phase 3.18: Physical Acoustic Pressure Wavefront
+    wavePhase: -1.0, waveAmp: 0.0, waveCooldown: 0.0
   };
 
   function ensureAudioContext() {
@@ -1810,22 +1815,34 @@
     const breakTarget = isBreakDip ? 1.0 : 0.0;
     audioMetrics.breakFreeze += (breakTarget - audioMetrics.breakFreeze) * Math.min(1.0, dt * (isBreakDip ? 6.5 : 8.5));
 
-    // Explosive Release Burst when a big hit or chorus breaks out of silence/tension
+    // Phase 3.18: Monumental slow camera breath (zero jittery album twitching) + Physical Acoustic Wavefront
     const bigImpact = hasSignal && ((audioMetrics.breakFreeze > 0.22 && (rawOnset > 0.28 || rawEnergy > audioMetrics.longEnergy * 0.95)) || (dropSurge > 0.38 && rawOnset > 0.32));
     if (bigImpact) {
       audioMetrics.releaseBurst = 1.0;
-      audioMetrics.zoomVel += (mode === 2 ? 0.22 : 0.56);
-    } else if (hasSignal && rawOnset > 0.42 && rawEnergy > 0.42) {
-      audioMetrics.zoomVel += (mode === 2 ? 0.08 : 0.24) * rawOnset;
     }
-    audioMetrics.releaseBurst *= Math.exp(-dt * 1.45);
+    audioMetrics.releaseBurst *= Math.exp(-dt * 1.25);
 
-    // Damped Harmonic Spring Recoil for physical camera punch (surges forward on impact, snaps cleanly back)
-    const zoomRest = hasSignal ? (audioMetrics.climax * 0.068 + audioMetrics.releaseBurst * 0.048) * (mode === 2 ? 0.35 : 1.0) : 0.0;
-    audioMetrics.zoomVel += (zoomRest - audioMetrics.zoomSpring) * 42.0 * dt;
-    audioMetrics.zoomVel *= Math.exp(-dt * 8.2);
-    audioMetrics.zoomSpring = Math.max(-0.025, Math.min(0.16, audioMetrics.zoomSpring + audioMetrics.zoomVel * dt));
+    // Grand orchestral breath only (slow 1-2s phrasing swell, never small rapid twitching)
+    const zoomRest = hasSignal ? (audioMetrics.climax * 0.042 + audioMetrics.releaseBurst * 0.022) * (mode === 2 ? 0.25 : 1.0) : 0.0;
+    audioMetrics.zoomSpring += (zoomRest - audioMetrics.zoomSpring) * Math.min(1.0, dt * 1.8);
     audioMetrics.impactZoom = audioMetrics.zoomSpring;
+
+    // Physical Acoustic Pressure Wavefront (propagates smoothly through 3D fluid space & mirror floor)
+    audioMetrics.waveCooldown = Math.max(0.0, audioMetrics.waveCooldown - dt);
+    const waveTrig = Math.max(rawKickHit, rawOnset * (nBass > 0.25 ? 0.9 : 0.4), rawPluck * 0.65);
+    if (hasSignal && waveTrig > 0.32 && audioMetrics.waveCooldown <= 0.0) {
+      audioMetrics.wavePhase = 0.0;
+      audioMetrics.waveAmp = Math.min(1.0, 0.45 + waveTrig * 0.65);
+      audioMetrics.waveCooldown = 0.28;
+    }
+    if (audioMetrics.wavePhase >= 0.0) {
+      audioMetrics.wavePhase += dt * (0.95 + audioMetrics.climax * 0.35);
+      audioMetrics.waveAmp *= Math.exp(-dt * 1.45);
+      if (audioMetrics.wavePhase > 1.35) {
+        audioMetrics.wavePhase = -1.0;
+        audioMetrics.waveAmp = 0.0;
+      }
+    }
 
     // Virtual Reynolds number: surges into 3D curl turbulence on drops, climaxes & heavy percussion
     const turbRaw = hasSignal
@@ -2426,6 +2443,8 @@
     uniform float uKick;
     uniform float uSnare;
     uniform float uBeatClock;
+    uniform float uWavePhase;
+    uniform float uWaveAmp;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -2559,14 +2578,15 @@
       float bgMask = mix(1.0, bokehCut * wmMask, uCutBg);
 
       // Phase 3.14: Living Acoustic Membrane Contour (wave-modulated boundary reacting to pitch, intensity & silk breath)
+      // Phase 3.18: Graceful acoustic membrane undulation (smooth liquid flow, zero rapid twitching)
       vec2 uvC = (uvP - 0.5) * 2.0;
       float theta = atan(uvC.y, uvC.x);
-      float waveBreath = sin(theta * 2.0 + uTime * 0.45 + uBeatClock * 0.55) * (0.010 + uSilk * 0.022);
-      float waveBass = sin(theta * 3.0 - uBeatClock * 1.25) * (uKick * 0.062 + uBass * 0.024 + uClimax * 0.016);
-      float waveMid = sin(theta * 5.0 + uBeatClock * 1.85 + uPitch * 4.2) * (uVocal * 0.024 + uMid * 0.018);
-      float hiLobes = 9.0 + floor(uPitch * 5.0);
-      float waveHigh = sin(theta * hiLobes - uBeatClock * 3.2 - uTime * 1.8) * (uSnare * 0.042 + uTreble * 0.014 + uPluck * 0.030);
-      float contourWave = waveBreath + waveBass + waveMid + waveHigh + uKick * 0.028;
+      float waveBreath = sin(theta * 2.0 + uTime * 0.42 + uBeatClock * 0.32) * (0.012 + uSilk * 0.022);
+      float waveBass = sin(theta * 3.0 - uBeatClock * 0.78 - uTime * 0.35) * (uBass * 0.032 + uWaveAmp * 0.026 + uClimax * 0.018);
+      float waveMid = sin(theta * 5.0 + uBeatClock * 1.15 + uPitch * 3.8) * (uVocal * 0.022 + uMid * 0.016);
+      float hiLobes = 8.0 + floor(uPitch * 4.0);
+      float waveHigh = sin(theta * hiLobes - uBeatClock * 1.9 - uTime * 1.1) * (uTreble * 0.012 + uPluck * 0.018);
+      float contourWave = waveBreath + waveBass + waveMid + waveHigh;
       vec2 q = abs(uvC) - vec2(0.79 + contourWave);
       float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
       float edgeFeather = mix(0.16, 0.34, clamp(uClimax * 0.62 + uSilk * 0.44 + uOnset * 0.34, 0.0, 1.0));
@@ -2630,10 +2650,9 @@
       if (uAspect > 1.0) world.x *= uAspect;
       else world.y /= uAspect;
 
-      float scaleKick = uMotion < 0.5
-        ? (uKick * 0.048 + uSnare * 0.016 + uBass * 0.020 + uDyn * 0.018)
-        : (uMotion < 1.5 ? (uKick * 0.030 + uBass * 0.016 + uMid * 0.012) : (uKick * 0.016 + uPluck * 0.010));
-      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleKick);
+      // Phase 3.18: Monumental grounded monolith (abolished jittery beat-scaling; grand slow breath only)
+      float scaleBreath = uClimax * 0.020 + uStageLight * 0.008;
+      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleBreath);
       vec2 p = world / scale;
       // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
       vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.072 + uBass * (uMotion > 1.5 ? 0.006 : 0.018) + uClimax * 0.014);
@@ -2650,7 +2669,8 @@
         float drumDist = abs(p.x - uDrumPan * 0.72);
         float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
         float silkRipple = sin(dist * 42.0 - uTime * 0.85) * 0.0016 * uSilk;
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0016 * (1.0 + uBass * 1.0) + drumRipple + silkRipple;
+        float pressureRing = (uWavePhase >= 0.0) ? sin((dist * 2.4 - uWavePhase * 1.8) * 14.0) * exp(-pow((dist * 1.8 - uWavePhase) / 0.35, 2.0)) * uWaveAmp * 0.008 : 0.0;
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + pressureRing;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
@@ -2662,12 +2682,13 @@
       float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.10 + uBass * 0.05 + drumSpot * 0.24);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
 
-      // Stage Lighting Dynamics + crisp beat pulse (keeps SILK/VELVET gentle yet rhythmically alive)
+      // Phase 3.18: Subsurface acoustic light wave sweeping across the grounded monolith (instead of shaking its size)
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
-      float beatBright = (uKick * 0.16 + uSnare * 0.09) * eyeCare;
-      float stageGain = mix(0.86, 0.86 + 0.32 * eyeCare, uStageLight) + beatBright;
+      float radialP = length(p - vec2(0.0, 0.08));
+      float waveLight = (uWavePhase >= 0.0) ? exp(-pow((radialP - uWavePhase * 1.15) / 0.28, 2.0)) * uWaveAmp * 0.22 * eyeCare : 0.0;
+      float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + waveLight + uKick * 0.08 * eyeCare;
       mainCol.rgb *= stageGain;
-      reflCol.rgb *= mix(0.76, 0.76 + 0.40 * eyeCare, uStageLight) + beatBright * 0.85;
+      reflCol.rgb *= mix(0.76, 0.76 + 0.36 * eyeCare, uStageLight) + waveLight * 0.90;
 
       // Deep backlight aura: near-invisible in quiet void, blooms wide behind specimen on drops & choruses
       vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
@@ -2739,6 +2760,8 @@
     uniform float uKick;
     uniform float uSnare;
     uniform float uBeatClock;
+    uniform float uWavePhase;
+    uniform float uWaveAmp;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2842,98 +2865,98 @@
       vFlowAng = 0.0;
 
       if (isSpatial > 0.5) {
+        // Phase 3.18: 3-Layer Sandwich Space (Foreground Veil / Perimeter Vortex / Deep Atmosphere)
+        // + 14 Coherent Fluid Filaments + Physical Acoustic Pressure Wavefront
         float h1 = fract(seed * 19.31);
         float h2 = fract(seed * 47.17);
         float h3 = fract(seed * 83.41);
         float h4 = fract(seed * 11.73);
 
-        // Regime weights: quiet grains (contracted) -> horizontal laminar -> 2.8x full-canvas turbulent liberation
-        float fluidAct = clamp(uLaminar * 0.85 + uTurbulence * 1.20 + uExpand * 0.45, 0.0, 1.0);
-        float life = fract(h2 + uFlowTime * (0.20 + h1 * 0.30) * (0.30 + fluidAct * 1.05));
+        // Quantize into 14 coherent filament streams so pure points form visible sweeping fluid ribbons
+        float streamId = floor(h1 * 14.0);
+        float sPhase = streamId * 0.44879895; // 2*PI / 14
+        float sHash = fract(sin(streamId * 12.9898) * 43758.5453);
+        float ribbonSpread = (h3 - 0.5) * 0.068;
 
-        // 1) RESTING GRAIN STATE (contracted tightly in quiet passages + gentle inward pull during pre-chorus breaks)
-        float restPhase = uTime * (0.24 + h3 * 0.20) + seed * 25.13;
-        float breakPull = 1.0 - uBreakFreeze * 0.085;
-        vec3 restPos = pos * vec3(breakPull, breakPull, 1.0) + vec3(
-          sin(restPhase) * (0.012 + h1 * 0.020),
-          cos(restPhase * 0.81) * (0.012 + h2 * 0.020),
-          (h3 - 0.5) * 0.10 + sin(restPhase * 0.63) * 0.018
+        // 3 Depth Zones: Foreground Veil (h4 < 0.28), Perimeter Vortex (0.28..0.68), Deep Atmosphere (> 0.68)
+        float isFore = 1.0 - step(0.28, h4);
+        float isPerim = step(0.28, h4) * (1.0 - step(0.68, h4));
+        float isDeep = step(0.68, h4);
+
+        float fluidAct = clamp(uLaminar * 0.85 + uTurbulence * 1.15 + uExpand * 0.55 + uSilk * 0.45, 0.0, 1.0);
+        float advClock = uBeatClock * 0.42 + uTime * (0.26 + uSilk * 0.10);
+        float life = fract(h2 + uFlowTime * (0.14 + sHash * 0.12) * (0.35 + fluidAct * 0.85));
+
+        // Anchor each filament tightly around & across the monolith (no longer lost far off-screen)
+        float baseAng = sPhase + life * (1.85 + uPitch * 1.25 + uClimax * 0.90) * (sHash > 0.5 ? 1.0 : -1.0) + advClock * (0.22 + isPerim * 0.18);
+        float foreR = mix(0.18, 0.78, fract(h2 + sHash));
+        float perimR = mix(0.56, 1.04, fract(h2 * 1.3 + sHash)) + uExpand * 0.26;
+        float deepR = mix(0.45, 1.28, fract(h2 * 0.9 + sHash)) + uExpand * 0.48;
+        float orbitR = isFore * foreR + isPerim * perimR + isDeep * deepR;
+
+        // Helical pitch elevation (solo violin / high strings glide gracefully upward around the monolith)
+        float pitchLift = (uPitch - 0.48) * (0.24 + isPerim * 0.22 + uSilk * 0.18);
+        vec2 ribbonCenter = vec2(cos(baseAng) * orbitR, sin(baseAng) * orbitR * 0.82 + 0.08 + pitchLift);
+        vec2 ribbonTan = vec2(-sin(baseAng), cos(baseAng));
+        vec2 ribbonNorm = vec2(cos(baseAng), sin(baseAng));
+
+        // Shared macro 3D Curl-Noise field per filament (creates organic smoky/liquid vortices)
+        vec3 fq = vec3(ribbonCenter * 1.85, sHash * 3.14 + advClock * 0.32);
+        float curlX = sin(fq.y * 2.1 + fq.z * 1.6) - cos(fq.z * 1.9 - fq.x * 1.4);
+        float curlY = cos(fq.x * 1.9 - fq.z * 1.7) + sin(fq.z * 2.1 + fq.y * 1.5);
+        float curlZ = sin(fq.x * 2.0 + fq.y * 1.8) - cos(fq.y * 1.7 - fq.x * 1.5);
+        float curlAmp = (0.065 + uLaminar * 0.085 + uTurbulence * 0.16 + uSilk * 0.075) * (1.0 - uBreakFreeze * 0.55);
+
+        // Foreground sweeps gently across the face of the album; Deep expands in Z-depth during crescendos
+        float zLayer = isFore * (0.22 + 0.38 * sin(life * 3.14159) + uExpand * 0.26)
+                     + isPerim * (-0.08 + 0.28 * cos(baseAng * 2.0 + sPhase) + uClimax * 0.16)
+                     + isDeep * (-0.28 - 0.52 * sin(life * 3.14159) - uExpand * 0.42);
+
+        vec3 filPos = vec3(
+          ribbonCenter + ribbonNorm * ribbonSpread + vec2(curlX, curlY) * curlAmp,
+          zLayer + curlZ * (0.10 + uTurbulence * 0.16 + uClimax * 0.14)
         );
 
-        // 2) LAMINAR FLOW STATE (horizontal-diagonal silk wind; prevents vertical rain streaks on bright songs)
-        float baseWindX = abs(uWindX) < 0.26 ? (uWindX >= 0.0 ? 0.46 : -0.46) : uWindX;
-        vec2 lamDir = normalize(vec2(baseWindX * 1.05 + uVocalPan * 0.65 + (h4 - 0.5) * 0.24, (uPitch - 0.48) * 0.42 + (h3 - 0.5) * 0.18));
-        vec2 lamPerp = vec2(-lamDir.y, lamDir.x);
-        float lamTravel = pow(life, 0.85) * (0.65 + uSustain * 0.85 + uExpand * 0.55) * uLaminar;
-        float lamWave = sin(dot(pos.xy, lamDir) * 2.1 + life * 3.4 - uTime * 1.0) * (0.075 + uSustain * 0.11) * life;
-        vec3 lamDisp = vec3(lamDir * lamTravel + lamPerp * lamWave, sin(life * 3.14159) * (0.18 + uSustain * 0.18) * uLaminar);
+        // Blend from quiet specimen-hugging rest into coherent 3-layer fluid space
+        float restMix = smoothstep(0.03, 0.34, fluidAct + uKick * 0.35 + uSnare * 0.35 + uPluck * 0.30);
+        float breakPull = 1.0 - uBreakFreeze * 0.10;
+        vec3 restPos = pos * vec3(breakPull, breakPull, 1.0) + vec3(ribbonNorm * 0.03 * sin(uTime * 0.5 + sPhase), (h4 - 0.5) * 0.14);
+        pos = mix(restPos, filPos, mix(0.28, 1.0, restMix));
 
-        // 3) FULL-CANVAS TURBULENT LIBERATION (expands 2.8x across the entire OLED viewport on drops & choruses)
-        float scaleExp = 1.0 + uExpand * 1.85;
-        float tAdv = uBeatClock * 0.82 + uTime * 0.24;
-        vec3 q = pos * 2.1 + vec3(tAdv * (baseWindX >= 0.0 ? 1.0 : -1.0), -tAdv * 0.56, tAdv * 0.74);
-        float curlX = sin(q.y * 1.8 + q.z * 1.5 + h1 * 6.283) - cos(q.z * 2.2 - q.x * 1.2);
-        float curlY = cos(q.x * 1.7 - q.z * 1.6 + h2 * 6.283) + sin(q.z * 2.0 + q.y * 1.3);
-        float curlZ = sin(q.x * 2.0 + q.y * 1.7 + h3 * 6.283) - cos(q.y * 1.8 - q.x * 1.4);
-        vec3 curlVec = vec3(curlX, curlY, curlZ);
-        float turbReach = pow(life, 0.74) * (0.36 + uTurbulence * 0.85 + uClimax * 0.45) * scaleExp;
-        float zRush = (h4 - 0.36) * (0.88 * uTurbulence + 0.58 * uExpand) * sin(life * 3.14159);
-        vec3 turbDisp = vec3(curlVec.xy * 0.28 * turbReach, curlVec.z * 0.30 * turbReach + zRush);
-        // Full-viewport outward liberation burst on choruses & brass/drum drops
-        vec2 radialOut = normalize(pos.xy + vec2(cos(seed * 37.0), sin(seed * 37.0)) * 0.10);
-        turbDisp.xy += radialOut * (uExpand * 0.65 + uKick * 0.28 + uSnare * 0.38 + uDrumHit * uClimax * 0.30) * pow(life, 0.68);
-
-        // 4) SILK DRIFT STATE (Bon Iver / Solo Piano: translucent slow silk veil + gentle upward warmth motes + water-drop attack ripple)
-        float silkLife = fract(h2 + uTime * (0.048 + h1 * 0.052) * (0.65 + uReverbTail * 0.65));
-        float silkWaveX = sin(pos.y * 2.2 + uTime * 0.52 + h1 * 6.283) * (0.14 + uReverbTail * 0.18);
-        float silkLiftY = pow(silkLife, 0.90) * (0.28 + uReverbTail * 0.34) + cos(pos.x * 1.9 - uTime * 0.44 + h3 * 6.283) * 0.07;
-        float silkDepthZ = sin(silkLife * 3.14159) * (0.18 + uReverbTail * 0.16) * (h4 - 0.38);
-        float pianoRipple = sin(length(pos.xy) * 7.5 - uTime * 3.8) * (uAttackSlope * 0.045 + uPluck * 0.075) * exp(-length(pos.xy) * 0.85);
-        vec2 silkRad = normalize(pos.xy + vec2(0.001, 0.001));
-        vec3 silkDisp = vec3(silkWaveX + silkRad.x * pianoRipple, silkLiftY + silkRad.y * pianoRipple, silkDepthZ);
-
-        pos = restPos + lamDisp + silkDisp * uSilk * (1.0 - uTurbulence * 0.65) + turbDisp * max(max(uTurbulence, uExpand * 0.65), uKick * 0.45 + uSnare * 0.55);
-
-        // Keep obsidian mirror floor cleanly unobstructed
-        float mirrorClean = smoothstep(-0.84, -0.48, pos.y);
-        float advEnv = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.50, 1.0, life));
-        float silkEnv = smoothstep(0.0, 0.22, silkLife) * (1.0 - smoothstep(0.58, 1.0, silkLife));
-        float activeBlend = max(smoothstep(0.04, 0.36, fluidAct), uSilk * 0.72);
-        float lifeMask = mix(0.45, mix(advEnv * 1.42, silkEnv * 1.05, uSilk * (1.0 - uTurbulence)), activeBlend);
-        float contourPref = smoothstep(0.05, 0.48, edge + colData.a * 0.42);
-        // Dramatic Stage Lighting Contrast (plus soft enveloping presence during Silk Drift)
-        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.75 + uExpand * 0.50 + uLaminar * 0.34 + uSilk * 0.34 + uPluck * 0.44 + uKick * 0.58 + uSnare * 0.62, 0.0, 1.0));
-        float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.2 + h2 * 5.4) + seed * 61.0), 3.0);
-        layerSparkAdd = twinkle * step(0.82, h4) * (uTurbulence * 1.05 + uSnare * 0.95 + uExpand * 0.55 + uHighSpark * 0.75) * smoothstep(0.28, 0.85, length(pos.xy));
-        flowAlphaMul = clamp(mirrorClean * lifeMask * (0.26 + contourPref * 0.74) * dynVis, 0.0, 1.38);
-      } else {
-        // ANCHORED SPECIMEN CORE (64%): Razor-sharp artwork + Vocal Breath Lift + Dynamic Drop Punch
-        float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
-        float idleScale = uMotion > 1.5 ? 0.22 : (uMotion > 0.5 ? 0.75 : 0.90);
-        float idleAmp = (layer > 2.5 ? 0.014 : 0.0024) * idleScale;
-        pos.x += sin(phase) * idleAmp;
-        pos.y += cos(phase * 0.83) * idleAmp + vocalBreath * (uMotion > 1.5 ? 0.014 : 0.030);
-        pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp * 1.15;
-
-        // Dramatic Z-depth relief that stays calm in quiet intros & surges powerfully on drops
-        float punch = uQuietGate * (uBass * 0.60 + uTurbulence * 0.50 + uClimax * 0.40) + uKick * 0.92;
-        if (uMotion < 0.5) {
-          pos.z += punch * (0.095 + edge * 0.115) + uDyn * 0.050 + uSnare * 0.035;
-          pos.xy *= 1.0 + punch * 0.030 + uKick * 0.022 + uDyn * 0.016 + vocalBreath * 0.012;
-        } else if (uMotion < 1.5) {
-          pos.z += punch * (0.060 + edge * 0.068) + uMid * 0.032;
-          pos.xy *= 1.0 + punch * 0.018 + vocalBreath * 0.014;
-        } else {
-          pos.z += punch * 0.020 + uOnset * (0.020 + edge * 0.026);
-          pos.xy *= 1.0 + vocalBreath * 0.008;
+        // Physical Acoustic Pressure Wavefront: compresses & pushes 3D filaments outward & forward in Z as wave passes
+        if (uWavePhase >= 0.0) {
+          float pRad = length(pos.xy - vec2(0.0, 0.08));
+          float wEnv = exp(-pow((pRad - uWavePhase * 1.25) / 0.26, 2.0)) * uWaveAmp;
+          vec2 wDir = normalize(pos.xy - vec2(0.0, 0.08) + vec2(0.001));
+          pos.xy += wDir * wEnv * (0.14 + isPerim * 0.10);
+          pos.z += wEnv * (0.22 + isFore * 0.14);
         }
 
+        // Keep obsidian mirror floor cleanly unobstructed
+        float mirrorClean = smoothstep(-0.84, -0.46, pos.y);
+        float lifeMask = smoothstep(0.0, 0.16, life) * (1.0 - smoothstep(0.62, 1.0, life));
+        // Foreground veil stays delicately translucent so artwork stays crisp while visibly immersed in fluid
+        float foreTrans = mix(1.0, 0.58 + uClimax * 0.22, isFore);
+        float dynVis = mix(0.18, 1.38, clamp(uStageLight * 0.72 + uExpand * 0.48 + uLaminar * 0.36 + uSilk * 0.42 + uWaveAmp * 0.45 + uSnare * 0.42, 0.0, 1.0));
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * (3.6 + h2 * 4.8) + seed * 61.0), 3.0);
+        layerSparkAdd = twinkle * step(0.84, h4) * (uTurbulence * 0.90 + uSnare * 0.85 + uPluck * 0.65 + uHighSpark * 0.70);
+        flowAlphaMul = clamp(mirrorClean * mix(0.55, lifeMask * 1.38, restMix) * foreTrans * dynVis, 0.0, 1.35);
+      } else {
+        // ANCHORED SPECIMEN CORE (64%): Calm, monumental & grounded (zero jittery beat-scaling)
+        float phase = uTime * (0.38 + seed * 0.28) + seed * 6.28318;
+        float idleScale = uMotion > 1.5 ? 0.18 : 0.55;
+        float idleAmp = (layer > 2.5 ? 0.010 : 0.0018) * idleScale;
+        pos.x += sin(phase) * idleAmp;
+        pos.y += cos(phase * 0.83) * idleAmp + vocalBreath * 0.016;
+        pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp;
+
+        // Smooth, deep Z-relief breathing (no rapid XY jitter)
+        float deepRelief = uStageLight * 0.055 + uBass * 0.045 + uClimax * 0.065;
+        pos.z += deepRelief * (0.65 + edge * 0.85);
+        pos.xy *= 1.0 + uClimax * 0.012 + vocalBreath * 0.006;
+
         float focusTighten = max(0.0, 1.0 - uVocal * 0.78);
-        pos.xy += aNormal.xy * (1.0 - edge) * 0.0052 * focusTighten;
-        float vibAmp = (uMotion < 0.5 ? 0.0085 : (uMotion < 1.5 ? 0.0048 : 0.0035)) * (0.35 + uQuietGate * 0.65);
-        float vibFreq = uMotion < 0.5 ? 24.0 : (uMotion < 1.5 ? 12.0 : 16.0);
-        float hiVib = sin(uTime * vibFreq + seed * 91.0) * uTreble * edge * vibAmp;
-        pos.xy += aNormal.xy * hiVib;
+        pos.xy += aNormal.xy * (1.0 - edge) * 0.0045 * focusTighten;
       }
 
       float pShock = uTurbulence * uDrumHit * 0.35;
@@ -3137,7 +3160,9 @@
       uPluck: gl.getUniformLocation(reliefProg, 'uPluck'),
       uKick: gl.getUniformLocation(reliefProg, 'uKick'),
       uSnare: gl.getUniformLocation(reliefProg, 'uSnare'),
-      uBeatClock: gl.getUniformLocation(reliefProg, 'uBeatClock')
+      uBeatClock: gl.getUniformLocation(reliefProg, 'uBeatClock'),
+      uWavePhase: gl.getUniformLocation(reliefProg, 'uWavePhase'),
+      uWaveAmp: gl.getUniformLocation(reliefProg, 'uWaveAmp')
     };
 
     pLocs = {
@@ -3189,7 +3214,9 @@
       uPluck: gl.getUniformLocation(pointProg, 'uPluck'),
       uKick: gl.getUniformLocation(pointProg, 'uKick'),
       uSnare: gl.getUniformLocation(pointProg, 'uSnare'),
-      uBeatClock: gl.getUniformLocation(pointProg, 'uBeatClock')
+      uBeatClock: gl.getUniformLocation(pointProg, 'uBeatClock'),
+      uWavePhase: gl.getUniformLocation(pointProg, 'uWavePhase'),
+      uWaveAmp: gl.getUniformLocation(pointProg, 'uWaveAmp')
     };
 
     quadVbo = gl.createBuffer();
@@ -3340,6 +3367,8 @@
     gl.uniform1f(rLocs.uKick, audioMetrics.kickPulse);
     gl.uniform1f(rLocs.uSnare, audioMetrics.snarePulse);
     gl.uniform1f(rLocs.uBeatClock, audioMetrics.beatClock);
+    gl.uniform1f(rLocs.uWavePhase, audioMetrics.wavePhase);
+    gl.uniform1f(rLocs.uWaveAmp, audioMetrics.waveAmp);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -3396,6 +3425,8 @@
       gl.uniform1f(pLocs.uKick, audioMetrics.kickPulse);
       gl.uniform1f(pLocs.uSnare, audioMetrics.snarePulse);
       gl.uniform1f(pLocs.uBeatClock, audioMetrics.beatClock);
+      gl.uniform1f(pLocs.uWavePhase, audioMetrics.wavePhase);
+      gl.uniform1f(pLocs.uWaveAmp, audioMetrics.waveAmp);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -3474,7 +3505,7 @@
     modeVals.den.textContent = state.den.toFixed(2);
     modeVals.sen.textContent = state.sen.toFixed(2);
     modeVals.zom.textContent = state.targetZoom.toFixed(2) + 'x';
-    modeVals.syn.textContent = state.syncMs + 'ms';
+    modeVals.syn.textContent = (state.isBluetoothAudio ? 'BT ' : '') + state.syncMs + 'ms';
     ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => modeBtns[m].classList.toggle('is-active', state.activeMode === m));
 
     const v = state.activeMode === 'zom'
@@ -3534,6 +3565,8 @@
       const curNorm = state.syncMs / 360.0;
       const nextNorm = Math.max(0.0, Math.min(1.0, curNorm + delta / (Math.PI * 1.5)));
       state.syncMs = Math.round((nextNorm * 360.0) / 10) * 10;
+      if (state.isBluetoothAudio) state.btSyncMs = state.syncMs;
+      else state.wiredSyncMs = state.syncMs;
       const detent = Math.round(state.syncMs / 10);
       if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
     } else {
@@ -3969,7 +4002,17 @@
       nativeFftRing.push(pkt);
       if (nativeFftRing.length > 48) nativeFftRing.shift();
     },
-    clearNativeFft() { state.nativeFftOverride = null; nativeFftRing.length = 0; }
+    clearNativeFft() { state.nativeFftOverride = null; nativeFftRing.length = 0; },
+    setAudioOutputRoute(isBluetooth) {
+      const bt = Boolean(isBluetooth);
+      const changed = state.isBluetoothAudio !== bt;
+      state.isBluetoothAudio = bt;
+      state.syncMs = bt ? state.btSyncMs : state.wiredSyncMs;
+      syncUIState();
+      if (changed) {
+        showToast(bt ? ('BT Auto-Sync · ' + state.syncMs + 'ms') : ('Speaker Sync · ' + state.syncMs + 'ms'));
+      }
+    }
   };
 
   thumbBtn.addEventListener('click', () => { haptic(6); inputImg.value = ''; inputImg.click(); });
@@ -4092,9 +4135,12 @@
         savePrefsToIDB();
         showToast('Zoom · 1.00x');
       } else if (m === 'syn' && state.activeMode === 'syn') {
-        state.syncMs = 0;
+        const defMs = state.isBluetoothAudio ? 180 : 0;
+        state.syncMs = defMs;
+        if (state.isBluetoothAudio) state.btSyncMs = defMs;
+        else state.wiredSyncMs = defMs;
         savePrefsToIDB();
-        showToast('Sync · 0ms');
+        showToast((state.isBluetoothAudio ? 'BT Sync · ' : 'Sync · ') + defMs + 'ms');
       }
       state.activeMode = m;
       syncUIState();
@@ -4162,8 +4208,14 @@
         if (typeof prefs.zoom === 'number' && prefs.zoom >= 0.45 && prefs.zoom <= 3.20) {
           state.targetZoom = prefs.zoom; state.zoom = prefs.zoom;
         }
+        if (typeof prefs.btSyncMs === 'number' && prefs.btSyncMs >= 0 && prefs.btSyncMs <= 360) {
+          state.btSyncMs = Math.round(prefs.btSyncMs);
+        }
+        if (typeof prefs.wiredSyncMs === 'number' && prefs.wiredSyncMs >= 0 && prefs.wiredSyncMs <= 360) {
+          state.wiredSyncMs = Math.round(prefs.wiredSyncMs);
+        }
         if (typeof prefs.syncMs === 'number' && prefs.syncMs >= 0 && prefs.syncMs <= 360) {
-          state.syncMs = Math.round(prefs.syncMs);
+          state.syncMs = state.isBluetoothAudio ? state.btSyncMs : Math.round(prefs.syncMs);
         }
         syncUIState();
         if (!state.hasUserImage && TIERS[state.tierIdx] !== state.buildTargetCount) {

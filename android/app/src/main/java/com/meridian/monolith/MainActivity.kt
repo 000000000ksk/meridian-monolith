@@ -9,7 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.session.MediaSessionManager
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -45,6 +50,8 @@ class MainActivity : AppCompatActivity() {
     private var promptedNotificationOnce = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val fftEvalInFlight = AtomicBoolean(false)
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var lastBluetoothRoute: Boolean? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -90,6 +97,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
                     syncCurrentMediaState()
+                    pushAudioRouteToWeb(force = true)
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -131,12 +139,64 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         hideSystemBars()
         ensurePermissionsAndSync()
+        registerAudioRouteMonitor()
     }
 
     override fun onPause() {
+        unregisterAudioRouteMonitor()
         visualizerBridge?.stop()
         fftEvalInFlight.set(false)
         super.onPause()
+    }
+
+    private fun isBluetoothOutputActive(): Boolean {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        for (d in outs) {
+            val t = d.type
+            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                t == 26 || // TYPE_BLE_HEADSET (API 31+)
+                t == 27    // TYPE_BLE_SPEAKER (API 31+)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun pushAudioRouteToWeb(force: Boolean = false) {
+        if (!pageReady) return
+        val bt = isBluetoothOutputActive()
+        if (!force && lastBluetoothRoute == bt) return
+        lastBluetoothRoute = bt
+        val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setAudioOutputRoute($bt)"
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) webView.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun registerAudioRouteMonitor() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (audioDeviceCallback == null) {
+            audioDeviceCallback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    pushAudioRouteToWeb()
+                }
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    pushAudioRouteToWeb()
+                }
+            }
+            am.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+        }
+        pushAudioRouteToWeb(force = true)
+    }
+
+    private fun unregisterAudioRouteMonitor() {
+        val cb = audioDeviceCallback ?: return
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        try { am?.unregisterAudioDeviceCallback(cb) } catch (_: Throwable) {}
+        audioDeviceCallback = null
     }
 
     override fun onDestroy() {
