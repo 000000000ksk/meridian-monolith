@@ -429,6 +429,161 @@
     box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.42), inset -1px -1px 0 var(--accent-soft);
   }
 
+  .vault-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .vault-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-tech);
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    color: var(--text-sub);
+    padding: 0 2px;
+  }
+
+  .vault-res {
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
+  }
+
+  .vault-strip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 1px 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+  }
+
+  .vault-strip::-webkit-scrollbar { display: none; }
+
+  .vault-empty {
+    font-family: var(--font-jp);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.04em;
+    padding: 7px 2px;
+    white-space: nowrap;
+  }
+
+  .vault-live {
+    position: relative;
+    flex: 0 0 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    padding: 0;
+    cursor: pointer;
+    background: var(--glass-fill);
+    color: var(--text-sub);
+    font-family: var(--font-tech);
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    box-shadow: inset 0.75px 0.75px 0 rgba(255, 255, 255, 0.24), inset -0.75px -0.75px 0 rgba(255, 255, 255, 0.06);
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 75ms ease;
+  }
+
+  .vault-live:active { transform: scale(0.95); }
+
+  .vault-live.is-active {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, var(--caustic) 100%);
+    color: var(--accent-bright);
+    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.50), 0 0 0 1px var(--accent);
+  }
+
+  .vault-live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 140ms ease, box-shadow 140ms ease;
+  }
+
+  .vault-live.is-active .vault-live-dot {
+    background: var(--accent-bright);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .vault-item {
+    position: relative;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.20);
+    transition: box-shadow 140ms ease, transform 75ms ease;
+  }
+
+  .vault-item.is-active {
+    box-shadow: 0 0 0 1.5px var(--accent-bright), 0 0 10px var(--accent-soft);
+  }
+
+  .vault-thumb-btn {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    display: block;
+  }
+
+  .vault-thumb-btn:active { transform: scale(0.95); }
+
+  .vault-thumb-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .vault-del {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(6, 7, 10, 0.78);
+    color: rgba(244, 246, 252, 0.85);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.24);
+  }
+
+  .vault-del:active { background: rgba(220, 60, 60, 0.88); color: #fff; }
+
+  .vault-del svg {
+    width: 8px;
+    height: 8px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
   #mini-player {
     position: relative;
     width: 100%;
@@ -653,7 +808,7 @@
         <span id="motion-text">PULSE</span>
       </button>
       <button id="btn-tier" class="pill-btn" type="button" aria-label="Particle Count">
-        <span id="tier-text">120K</span>
+        <span id="tier-text">160K</span>
       </button>
     </div>
 
@@ -703,6 +858,14 @@
           <span id="val-sen">0.70</span>
         </button>
       </div>
+    </div>
+
+    <div class="vault-section" aria-label="Full-Resolution Specimen Vault">
+      <div class="vault-head">
+        <span id="vault-label">VAULT · 0</span>
+        <span id="vault-res" class="vault-res">ORIGINAL</span>
+      </div>
+      <div id="vault-strip" class="vault-strip"></div>
     </div>
   </div>
 
@@ -813,7 +976,12 @@
     hasUniformBg: false,
     nativeFftOverride: null,
     nativeConnected: false,
-    lastNativeSource: ''
+    lastNativeSource: '',
+    pinCustomSpecimen: false,
+    activeVaultId: null,
+    vaultItems: [],
+    lastNativeArtwork: null,
+    currentImageDims: ''
   };
 
   /* =========================================================================
@@ -859,6 +1027,9 @@
     den: document.getElementById('val-den'),
     sen: document.getElementById('val-sen')
   };
+  const vaultStrip = document.getElementById('vault-strip');
+  const vaultLabel = document.getElementById('vault-label');
+  const vaultRes = document.getElementById('vault-res');
 
   let toastTimer = null;
   function showToast(msg) {
@@ -885,7 +1056,7 @@
    * 3. IndexedDB Storage
    * ========================================================================= */
   const DB_NAME = 'meridian_monolith_db';
-  const DB_VER = 1;
+  const DB_VER = 2;
 
   function withTimeout(promise, ms, label) {
     let tid;
@@ -903,26 +1074,141 @@
         const db = e.target.result;
         if (!db.objectStoreNames.contains('specimens')) db.createObjectStore('specimens', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('vault_meta')) db.createObjectStore('vault_meta', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('vault_blobs')) db.createObjectStore('vault_blobs', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
-    }), 3500, 'OPEN');
+    }), 4500, 'OPEN');
   }
 
-  async function saveSpecimenToIDB(file) {
+  function makeVaultThumbDataUrl(img) {
     try {
-      const buf = await file.arrayBuffer();
+      const sz = 128;
+      const c = document.createElement('canvas');
+      c.width = sz; c.height = sz;
+      const ctx = c.getContext('2d');
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const side = Math.min(iw, ih);
+      const sx = Math.floor((iw - side) * 0.5);
+      const sy = Math.floor((ih - side) * 0.5);
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, sz, sz);
+      return c.toDataURL('image/jpeg', 0.82);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function saveSpecimenToVaultIDB(blobOrFile, name, img) {
+    try {
+      const buf = await blobOrFile.arrayBuffer();
+      const mime = blobOrFile.type || 'image/png';
+      const safeName = name || blobOrFile.name || 'Specimen';
+      const size = buf.byteLength;
+      const width = img ? (img.naturalWidth || img.width || 0) : 0;
+      const height = img ? (img.naturalHeight || img.height || 0) : 0;
+      const thumbDataUrl = img ? makeVaultThumbDataUrl(img) : '';
+      const dedupKey = size + '_' + safeName;
+      const now = Date.now();
+
+      const existing = state.vaultItems.find((it) => it.dedupKey === dedupKey);
+      const id = existing ? existing.id : ('sp_' + now + '_' + Math.random().toString(36).slice(2, 7));
+
+      const db = await openDB();
+      await withTimeout(new Promise((resolve, reject) => {
+        const tx = db.transaction(['specimens', 'vault_meta', 'vault_blobs'], 'readwrite');
+        tx.objectStore('specimens').put({
+          id: 'current', buf, mime, name: safeName, savedAt: now, vaultId: id
+        });
+        tx.objectStore('vault_meta').put({
+          id, name: safeName, mime, size, width, height, thumbDataUrl, savedAt: now, dedupKey
+        });
+        tx.objectStore('vault_blobs').put({
+          id, buf, mime
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }), 20000, 'VAULT_WRITE');
+      db.close();
+      return id;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function listVaultMetaFromIDB() {
+    try {
+      const db = await openDB();
+      const items = await withTimeout(new Promise((resolve, reject) => {
+        const tx = db.transaction('vault_meta', 'readonly');
+        const req = tx.objectStore('vault_meta').getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => reject(req.error);
+      }), 6000, 'VAULT_LIST');
+      db.close();
+      items.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+      return items;
+    } catch (_) { return []; }
+  }
+
+  async function loadVaultOriginalFromIDB(id) {
+    try {
+      const db = await openDB();
+      const rec = await withTimeout(new Promise((resolve, reject) => {
+        const tx = db.transaction(['vault_blobs', 'vault_meta'], 'readonly');
+        let blobRec = null, metaRec = null;
+        const r1 = tx.objectStore('vault_blobs').get(id);
+        const r2 = tx.objectStore('vault_meta').get(id);
+        r1.onsuccess = () => { blobRec = r1.result || null; };
+        r2.onsuccess = () => { metaRec = r2.result || null; };
+        tx.oncomplete = () => resolve({ blobRec, metaRec });
+        tx.onerror = () => reject(tx.error);
+      }), 15000, 'VAULT_READ');
+      db.close();
+      if (rec && rec.blobRec && rec.blobRec.buf) {
+        return {
+          blob: new Blob([rec.blobRec.buf], { type: rec.blobRec.mime || 'image/png' }),
+          meta: rec.metaRec || { id, name: 'Specimen' }
+        };
+      }
+      return null;
+    } catch (_) { return null; }
+  }
+
+  async function setCurrentFromVaultIDB(id) {
+    try {
+      const loaded = await loadVaultOriginalFromIDB(id);
+      if (!loaded) return null;
+      const buf = await loaded.blob.arrayBuffer();
       const db = await openDB();
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('specimens', 'readwrite');
         tx.objectStore('specimens').put({
-          id: 'current', buf, mime: file.type || 'image/png', name: file.name || 'Specimen', savedAt: Date.now()
+          id: 'current', buf, mime: loaded.blob.type || 'image/png',
+          name: loaded.meta.name || 'Specimen', savedAt: Date.now(), vaultId: id
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
-      }), 15000, 'WRITE');
+      }), 15000, 'CURR_SYNC');
       db.close();
-    } catch (_) {}
+      return loaded;
+    } catch (_) { return null; }
+  }
+
+  async function deleteVaultItemFromIDB(id) {
+    try {
+      const db = await openDB();
+      await withTimeout(new Promise((resolve, reject) => {
+        const tx = db.transaction(['vault_meta', 'vault_blobs'], 'readwrite');
+        tx.objectStore('vault_meta').delete(id);
+        tx.objectStore('vault_blobs').delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }), 6000, 'VAULT_DEL');
+      db.close();
+      return true;
+    } catch (_) { return false; }
   }
 
   async function loadSpecimenFromIDB() {
@@ -936,7 +1222,11 @@
       }), 9000, 'READ');
       db.close();
       if (rec && rec.buf) {
-        return { blob: new Blob([rec.buf], { type: rec.mime || 'image/png' }), name: rec.name || 'Specimen' };
+        return {
+          blob: new Blob([rec.buf], { type: rec.mime || 'image/png' }),
+          name: rec.name || 'Specimen',
+          vaultId: rec.vaultId || null
+        };
       }
       return null;
     } catch (_) { return null; }
@@ -949,7 +1239,8 @@
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({
           id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut,
-          lum: state.lum, den: state.den, sen: state.sen
+          lum: state.lum, den: state.den, sen: state.sen,
+          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -3118,7 +3409,129 @@
   /* =========================================================================
    * 10. Buttons, Image Loading & Android Native Bridge Hook
    * ========================================================================= */
-  function loadBlobIntoSpecimen(blob, name) {
+  function renderVaultStrip() {
+    if (!vaultStrip) return;
+    const items = state.vaultItems || [];
+    if (vaultLabel) vaultLabel.textContent = 'VAULT · ' + items.length;
+    if (vaultRes) {
+      if (!state.pinCustomSpecimen && (state.nativeConnected || state.lastNativeArtwork)) {
+        vaultRes.textContent = 'LIVE SYNC';
+      } else {
+        vaultRes.textContent = state.currentImageDims || 'ORIGINAL';
+      }
+    }
+
+    vaultStrip.innerHTML = '';
+
+    if (state.nativeConnected || state.lastNativeArtwork) {
+      const liveBtn = document.createElement('button');
+      liveBtn.type = 'button';
+      liveBtn.className = 'vault-live' + (!state.pinCustomSpecimen ? ' is-active' : '');
+      liveBtn.setAttribute('aria-label', 'Live Artwork Sync');
+      liveBtn.innerHTML = '<span class="vault-live-dot"></span><span>LIVE</span>';
+      liveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        haptic(6);
+        state.pinCustomSpecimen = false;
+        state.activeVaultId = null;
+        savePrefsToIDB();
+        if (state.lastNativeArtwork && state.lastNativeArtwork.dataUrl) {
+          applyNativeArtwork(state.lastNativeArtwork.dataUrl, state.lastNativeArtwork.label);
+        }
+        renderVaultStrip();
+        showToast('Live Artwork Sync');
+      });
+      vaultStrip.appendChild(liveBtn);
+    }
+
+    if (items.length === 0) {
+      if (!state.nativeConnected && !state.lastNativeArtwork) {
+        const empty = document.createElement('div');
+        empty.className = 'vault-empty';
+        empty.textContent = '標本を読み込むと原寸で自動保存されます';
+        vaultStrip.appendChild(empty);
+      }
+      return;
+    }
+
+    items.forEach((item) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'vault-item' + (state.pinCustomSpecimen && state.activeVaultId === item.id ? ' is-active' : '');
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'vault-thumb-btn';
+      btn.title = item.name + (item.width && item.height ? ' (' + item.width + 'x' + item.height + ')' : '');
+      btn.setAttribute('aria-label', 'Recall ' + item.name);
+
+      const imgEl = document.createElement('img');
+      imgEl.alt = item.name || 'Specimen';
+      if (item.thumbDataUrl) imgEl.src = item.thumbDataUrl;
+      btn.appendChild(imgEl);
+
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        haptic(6);
+        scheduleUiAutoHide();
+        const loaded = await setCurrentFromVaultIDB(item.id);
+        if (!loaded) { showToast('Vault Read Failed'); return; }
+        state.pinCustomSpecimen = true;
+        state.activeVaultId = item.id;
+        savePrefsToIDB();
+        loadBlobIntoSpecimen(loaded.blob, loaded.meta.name || item.name, {
+          onLoaded: (img) => {
+            const w = img.naturalWidth || item.width || 0;
+            const h = img.naturalHeight || item.height || 0;
+            state.currentImageDims = (w && h) ? (w + '×' + h) : 'ORIGINAL';
+            renderVaultStrip();
+            showToast(w && h ? ('Original · ' + w + '×' + h) : 'Specimen Recalled');
+          }
+        });
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'vault-del';
+      delBtn.setAttribute('aria-label', 'Delete ' + item.name);
+      delBtn.innerHTML = '<svg viewBox="0 0 10 10" aria-hidden="true"><line x1="2.2" y1="2.2" x2="7.8" y2="7.8"/><line x1="7.8" y1="2.2" x2="2.2" y2="7.8"/></svg>';
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        haptic(8);
+        scheduleUiAutoHide();
+        await deleteVaultItemFromIDB(item.id);
+        state.vaultItems = state.vaultItems.filter((x) => x.id !== item.id);
+        if (state.activeVaultId === item.id) {
+          state.activeVaultId = null;
+          savePrefsToIDB();
+        }
+        renderVaultStrip();
+        showToast('Removed from Vault');
+      });
+
+      wrap.appendChild(btn);
+      wrap.appendChild(delBtn);
+      vaultStrip.appendChild(wrap);
+    });
+  }
+
+  function applyNativeArtwork(dataUrl, label) {
+    if (!dataUrl) return;
+    const img = new Image();
+    img.onload = () => {
+      thumbImg.src = dataUrl;
+      thumbBtn.classList.add('has-img');
+      state.lastImageBitmap = img;
+      state.hasUserImage = true;
+      state.currentImageDims = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth + '×' + img.naturalHeight) : '';
+      if (label) state.specimenName = formatSpecimenName(label);
+      syncUIState();
+      renderVaultStrip();
+      sampleImageToHybrid(img, TIERS[state.tierIdx]);
+    };
+    img.src = dataUrl;
+  }
+
+  function loadBlobIntoSpecimen(blob, name, opts) {
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
@@ -3129,8 +3542,11 @@
       state.lastImageBitmap = img;
       state.hasUserImage = true;
       state.specimenName = formatSpecimenName(name);
+      state.currentImageDims = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth + '×' + img.naturalHeight) : 'ORIGINAL';
       syncUIState();
+      renderVaultStrip();
       sampleImageToHybrid(img, TIERS[state.tierIdx]);
+      if (opts && typeof opts.onLoaded === 'function') opts.onLoaded(img);
     };
     img.onerror = () => { URL.revokeObjectURL(url); showToast('Image Failed'); };
     img.src = url;
@@ -3146,22 +3562,18 @@
         audioMetrics.climax *= 0.25;
       }
       state.audioTitle = nextTitle;
-      if (artist) state.specimenName = formatSpecimenName(artist);
+      if (artist && !state.pinCustomSpecimen) state.specimenName = formatSpecimenName(artist);
       syncUIState();
     },
     setArtworkDataUrl(dataUrl, label) {
       if (!dataUrl) return;
-      const img = new Image();
-      img.onload = () => {
-        thumbImg.src = dataUrl;
-        thumbBtn.classList.add('has-img');
-        state.lastImageBitmap = img;
-        state.hasUserImage = true;
-        if (label) state.specimenName = formatSpecimenName(label);
-        syncUIState();
-        sampleImageToHybrid(img, TIERS[state.tierIdx]);
-      };
-      img.src = dataUrl;
+      state.lastNativeArtwork = { dataUrl, label: label || '' };
+      if (state.pinCustomSpecimen) {
+        renderVaultStrip();
+        return;
+      }
+      state.activeVaultId = null;
+      applyNativeArtwork(dataUrl, label);
     },
     setPlaybackState(playing) {
       state.isPlaying = Boolean(playing);
@@ -3169,6 +3581,7 @@
     },
     setNativeConnected(connected, sourceName) {
       state.nativeConnected = Boolean(connected);
+      renderVaultStrip();
       if (connected && sourceName && state.lastNativeSource !== sourceName) {
         state.lastNativeSource = sourceName;
         showToast('Linked · ' + sourceName);
@@ -3193,9 +3606,23 @@
   inputImg.addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    saveSpecimenToIDB(file);
-    loadBlobIntoSpecimen(file, file.name);
-    showToast('Specimen Loaded');
+    state.pinCustomSpecimen = true;
+    loadBlobIntoSpecimen(file, file.name, {
+      onLoaded: async (img) => {
+        const w = img.naturalWidth || 0;
+        const h = img.naturalHeight || 0;
+        const savedId = await saveSpecimenToVaultIDB(file, file.name, img);
+        if (savedId) {
+          state.activeVaultId = savedId;
+          state.vaultItems = await listVaultMetaFromIDB();
+          savePrefsToIDB();
+          renderVaultStrip();
+          showToast(w && h ? ('Saved Original · ' + w + '×' + h) : 'Saved Original');
+        } else {
+          showToast('Specimen Loaded');
+        }
+      }
+    });
   });
 
   btnAud.addEventListener('click', () => { haptic(6); inputAud.value = ''; inputAud.click(); });
@@ -3346,14 +3773,34 @@
         if (typeof prefs.lum === 'number') state.lum = Math.max(0.25, prefs.lum);
         if (typeof prefs.den === 'number') state.den = prefs.den;
         if (typeof prefs.sen === 'number') state.sen = prefs.sen;
+        if (typeof prefs.pinCustomSpecimen === 'boolean') state.pinCustomSpecimen = prefs.pinCustomSpecimen;
+        if (typeof prefs.activeVaultId === 'string') state.activeVaultId = prefs.activeVaultId;
         syncUIState();
         if (!state.hasUserImage && TIERS[state.tierIdx] !== state.buildTargetCount) {
           startProgressiveProceduralCrystal(TIERS[state.tierIdx], 16000);
         }
       }
+      state.vaultItems = await listVaultMetaFromIDB();
+      renderVaultStrip();
+
       const saved = await loadSpecimenFromIDB();
-      if (saved && saved.blob && !state.hasUserImage) {
-        loadBlobIntoSpecimen(saved.blob, saved.name);
+      if (saved && saved.blob) {
+        const shouldRestore = !state.hasUserImage || state.pinCustomSpecimen;
+        if (shouldRestore) {
+          if (saved.vaultId) state.activeVaultId = saved.vaultId;
+          loadBlobIntoSpecimen(saved.blob, saved.name, {
+            onLoaded: async (img) => {
+              if (state.vaultItems.length === 0) {
+                const migratedId = await saveSpecimenToVaultIDB(saved.blob, saved.name, img);
+                if (migratedId) {
+                  state.activeVaultId = migratedId;
+                  state.vaultItems = await listVaultMetaFromIDB();
+                  renderVaultStrip();
+                }
+              }
+            }
+          });
+        }
       }
     }, 80);
   }
