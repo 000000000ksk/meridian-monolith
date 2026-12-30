@@ -3061,9 +3061,9 @@
         colData = aColTo;
       }
 
-      // Phase 3.11: Unified Fluid Phase-Transition (Quiet Grains -> Laminar Flow -> 3D Curl Turbulence)
-      // Zero bottom horizontal lines; mirror floor stays serene. 64% Crisp Specimen Core | 36% Fluid Dust Field
-      float isSpatial = step(0.64, seed);
+      // Phase 3.23: High-Density Cosmic Starfield Allocation
+      // Zero bottom horizontal lines; mirror floor stays serene. 52% Crisp Specimen Core | 48% Cosmic Stardust Field
+      float isSpatial = step(0.52, seed);
       float flowAlphaMul = 1.0;
       float layerSparkAdd = 0.0;
       float vocalBreath = uVocal * uSustain;
@@ -3072,18 +3072,17 @@
       vBokeh = 0.0;
 
       if (isSpatial > 0.5) {
-        // Phase 3.22: 3 DISTINCT SCULPTED FORMS (PULSE Wave-Veils | ORBIT 3D Planetary Halo | STILL Contour Aura)
-        // Compact golden-ratio focus zone, pure OLED black margins, ZERO thin lines, ZERO eye-fatiguing twinkle/shimmer
+        // Phase 3.23: 3 DISTINCT COSMIC FORMS (PULSE 3D Spiral Galaxy | ORBIT High-Density Double-Ring Halo | STILL Contour Aura)
+        // High-density 48% stardust field, pure OLED black margins, ZERO thin lines, ZERO fog, ZERO eye-fatiguing twinkle/shimmer
         float h1 = fract(sin(seed * 127.1 + aPosTo.x * 31.7) * 43758.5453);
         float h2 = fract(sin(seed * 269.5 + aPosTo.y * 57.3) * 24634.6345);
         float h3 = fract(sin(seed * 419.2 + aPosTo.z * 83.1) * 19283.4719);
         float h4 = fract(seed * 17.37 + h1 * 0.6180339);
         float h5 = fract(seed * 53.91 + h2 * 0.3819660);
+        float h6 = fract(seed * 91.73 + h3 * 0.7548776);
 
-        // Depth role: Foreground Veil (<0.30) vs Mid/Back Sculpture (>=0.30)
+        // Depth role: Foreground Pass (<0.30) vs Mid/Back Sculpture (>=0.30)
         float isFore = 1.0 - step(0.30, h4);
-        float isMid  = step(0.30, h4) * (1.0 - step(0.75, h4));
-        float isDeep = step(0.75, h4);
 
         // Two-pass culling when COMP mode separates Foreground normal-alpha particles over bright covers
         if ((uPassMode > 0.5 && uPassMode < 1.5 && isFore > 0.5) || (uPassMode > 1.5 && isFore < 0.5)) {
@@ -3099,63 +3098,74 @@
         float energyOpen = clamp(uStageLight * 0.55 + uClimax * 0.55 + uKickFlare * 0.45 + uExpand * 0.30, 0.0, 1.0) * (1.0 - uVacuumFreeze * 0.72);
 
         // -----------------------------------------------------------------
-        // FORM 0: PULSE — 2 Wide Sculpted Luminous Wave-Veils cradling the monolith
-        // Compact focus radius (0.52..1.08), leaving serene jet-black margins
+        // FORM 0: PULSE — High-Density 3D Spiral Galaxy (2 Grand-Design Logarithmic Arms + Dust Lanes)
+        // Tilted ~60 deg around the album core; outward density wave sweeps arms on kicks/swells
         // -----------------------------------------------------------------
-        float veilSign = isFore > 0.5 ? 1.0 : -1.0;
-        float uX = (h1 - 0.5) * 2.0; // -1..1 across wave sheet
-        float uV = (h2 - 0.5) * 2.0; // -1..1 across sheet thickness/height
-        float pulseSpread = 0.84 + energyOpen * 0.24 + uKickFlare * 0.14;
-        float waveU = uX * pulseSpread;
-        // Wide organic standing-traveling wave across the veil (width + thickness -> cloud sheet, NEVER a thin line)
-        float sheetWave = sin(uX * 2.6 - uOrbitPhase * 1.15 * veilSign - slowT * 0.9) * (0.16 + uClimax * 0.14 + uKickFlare * 0.10)
-                        + cos(uX * 1.4 + slowT * 0.55) * 0.08;
-        float sheetHeight = uV * (0.42 + energyOpen * 0.18) + sheetWave + 0.08;
-        float sheetZ = veilSign * (0.28 + 0.14 * cos(uX * 1.8 - slowT * 0.6) + energyOpen * 0.18 + uKickFlare * 0.14) + (h3 - 0.5) * 0.22;
-        vec3 pulsePos = vec3(waveU, sheetHeight, sheetZ);
-        // Radial pressure wave smoothly lifts the veil as it passes
+        float armIdx = floor(h5 * 2.0);
+        float armBaseAng = armIdx * 3.14159265;
+        float rNorm = pow(h1, 0.76);
+        float galR = (0.36 + rNorm * (0.78 + energyOpen * 0.14 + uKickFlare * 0.08)) * (1.0 - uInhale * 0.08);
+        // Logarithmic spiral winding with broad Gaussian arm cross-section (dense arms + crisp dark dust lanes)
+        float spiralTwist = 2.65 * log(1.0 + rNorm * 3.4);
+        float gArm = (h2 + h3 - 1.0); // Triangular/Gaussian-like concentration [-1..1]
+        float armWidth = 0.24 + rNorm * 0.34;
+        float starCluster = sin(rNorm * 8.5 + h6 * 6.2831853) * 0.038;
+        float galAng = armBaseAng + spiralTwist + gArm * armWidth + uOrbitPhase * 0.36 + slowT * 0.18;
+        // Galactic bulge near core tapering to a sleek disk outward
+        float diskThick = (h6 - 0.5) * (0.14 * (1.0 - rNorm * 0.54) + 0.036);
         float pulseWaveEnv = 0.0;
         if (uWavePhase >= 0.0) {
-          float pRad = length(pulsePos.xy - vec2(0.0, 0.08));
-          pulseWaveEnv = exp(-pow((pRad - uWavePhase * 1.05) / 0.26, 2.0)) * uWaveAmp;
-          vec2 pDir = normalize(pulsePos.xy - vec2(0.0, 0.08) + vec2(0.001));
-          pulsePos.xy += pDir * pulseWaveEnv * 0.11;
-          pulsePos.z += pulseWaveEnv * 0.18;
+          float waveTargetR = 0.36 + uWavePhase * 0.86;
+          pulseWaveEnv = exp(-pow((galR - waveTargetR) / 0.21, 2.0)) * uWaveAmp;
+          galR += pulseWaveEnv * 0.075;
+          diskThick += pulseWaveEnv * 0.085;
         }
+        vec3 galLocal = vec3(
+          cos(galAng) * (galR + starCluster),
+          diskThick,
+          sin(galAng) * (galR + starCluster)
+        );
+        // 3D galactic inclination (~58-62 deg) + graceful Z roll framing the album specimen
+        float galTiltX = 0.98 + (uPitch - 0.48) * 0.16;
+        float galTiltZ = -0.26 + uOrbitTilt * 0.20;
+        float cgX = cos(galTiltX), sgX = sin(galTiltX);
+        float cgZ = cos(galTiltZ), sgZ = sin(galTiltZ);
+        vec3 gX = vec3(galLocal.x, galLocal.y * cgX - galLocal.z * sgX, galLocal.y * sgX + galLocal.z * cgX);
+        vec3 pulsePos = vec3(gX.x * cgZ - gX.y * sgZ, gX.x * sgZ + gX.y * cgZ + 0.08, gX.z);
+        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.14;
 
         // -----------------------------------------------------------------
-        // FORM 1: ORBIT — Thick Sculpted 3D Planetary Halo (Soft Torus)
-        // Diagonal luminous ring encircling the album with wide cross-section (ZERO thin lines)
+        // FORM 1: ORBIT — High-Density Double-Ring 3D Planetary Halo
+        // Dense Gaussian inner main ring (72%) + soft outer companion ring (28%) with Cassini gap
         // -----------------------------------------------------------------
-        float torAng = h1 * 6.2831853 + uOrbitPhase * 0.42 + (h5 - 0.5) * 0.35;
-        float tubeAng = h2 * 6.2831853 + slowT * 0.35;
-        // Soft Gaussian-like radial fill inside the torus tube so it forms a lush sculptural cloud ring
-        float tubeR = (0.14 + 0.16 * sqrt(h3)) * (0.88 + energyOpen * 0.36);
-        float majorR = (0.76 + energyOpen * 0.22 + uClimax * 0.10) * (1.0 - uInhale * 0.10);
-        // Gentle harmonic undulation along the ring
-        float ringUndul = sin(torAng * 2.0 - slowT * 0.7) * (0.045 + uClimax * 0.055);
-        float rTot = majorR + cos(tubeAng) * tubeR;
+        float isOuterRing = step(0.72, h5);
+        float ringAng = h1 * 6.2831853 + uOrbitPhase * mix(0.40, 0.28, isOuterRing) + (h6 - 0.5) * 0.18;
+        float gRing = (h2 + h3 - 1.0); // Dense Gaussian-like core concentration
+        float baseMajorR = mix(0.72, 0.98, isOuterRing);
+        float majorR = (baseMajorR + energyOpen * 0.15 + uClimax * 0.07) * (1.0 - uInhale * 0.09);
+        float bandSpread = mix(0.088, 0.115, isOuterRing) * (0.88 + energyOpen * 0.26);
+        float ringUndul = sin(ringAng * 2.0 - slowT * 0.65) * (0.032 + uClimax * 0.042);
+        float rTot = majorR + gRing * bandSpread;
+        float ringThickY = (h6 - 0.5) * mix(0.068, 0.092, isOuterRing) + ringUndul;
         vec3 torLocal = vec3(
-          cos(torAng) * rTot,
-          sin(tubeAng) * tubeR * 0.72 + ringUndul,
-          sin(torAng) * rTot * 0.68
+          cos(ringAng) * rTot,
+          ringThickY,
+          sin(ringAng) * rTot * 0.86
         );
-        // Sculptural diagonal tilt (Saturn-like halo framing the square monolith)
-        float haloTiltZ = 0.42 + uOrbitTilt * 0.32;
-        float haloTiltX = 0.36 + (uPitch - 0.48) * 0.22;
+        // Sculptural diagonal tilt (Saturn-like double halo framing the grounded monolith)
+        float haloTiltZ = 0.42 + uOrbitTilt * 0.28;
+        float haloTiltX = 0.42 + (uPitch - 0.48) * 0.18;
         float cz = cos(haloTiltZ), sz = sin(haloTiltZ);
         float cxH = cos(haloTiltX), sxH = sin(haloTiltX);
         vec3 tZ = vec3(torLocal.x * cz - torLocal.y * sz, torLocal.x * sz + torLocal.y * cz, torLocal.z);
         vec3 orbitPos = vec3(tZ.x, tZ.y * cxH - tZ.z * sxH + 0.08, tZ.y * sxH + tZ.z * cxH);
-        // Keep foreground pass particles in front half of halo when COMP mode is active
-        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.18;
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;
 
         // -----------------------------------------------------------------
         // FORM 2: STILL — Minimalist Framing Contour Aura (Ultra-Compact & Serene)
         // Gently hugs the album border; outer void stays 100% restful pure black
         // -----------------------------------------------------------------
         float frameAng = h1 * 6.2831853;
-        // Rounded-square contour matching the album silhouette
         vec2 sqDir = vec2(cos(frameAng), sin(frameAng));
         float sqMax = max(abs(sqDir.x), abs(sqDir.y));
         vec2 sqEdge = sqDir / max(0.001, sqMax);
@@ -3167,35 +3177,38 @@
         );
 
         // Automatic quiet convergence: in silence, PULSE & ORBIT gracefully draw slightly closer to STILL
-        float quietConverge = uVacuumFreeze * 0.38;
+        float quietConverge = uVacuumFreeze * 0.36;
         vec3 activeForm = pulsePos * uModeW.x + orbitPos * uModeW.y + stillPos * uModeW.z;
         pos = mix(activeForm, stillPos, quietConverge * (1.0 - uModeW.z));
 
         // Soft Depth-of-Field Bokeh (gentle out-of-focus depth only, never distracting blobs)
         float dofDist = abs(pos.z - 0.05);
-        vBokeh = clamp(smoothstep(0.26, 0.80, dofDist) * 0.65, 0.0, 0.78);
+        vBokeh = clamp(smoothstep(0.28, 0.84, dofDist) * 0.62, 0.0, 0.74);
 
-        // Clean obsidian mirror floor + compact golden-ratio outer boundary fade (preserves restful pure-black margins)
-        float mirrorClean = smoothstep(-0.76, -0.40, pos.y);
+        // Clean obsidian mirror floor + balanced outer margin fade (preserves restful pure-black margins)
+        float mirrorClean = smoothstep(-0.78, -0.40, pos.y);
         float distC = length(pos.xy - vec2(0.0, 0.08));
-        float compactMargin = exp(-pow(max(0.0, distC - 0.78) * 1.45, 2.0));
+        float compactMargin = exp(-pow(max(0.0, distC - 0.86) * 1.38, 2.0));
 
         // Mode-specific visibility:
-        // - STILL fades out ~78% of outer particles so only a whisper-quiet contour halo remains!
-        float stillKeep = step(0.72, h5);
+        // - STILL fades out ~78% of spatial particles so only a whisper-quiet contour halo remains
+        float stillKeep = step(0.78, h5);
         float stillVis = stillKeep * (0.28 + 0.22 * breathe + energyOpen * 0.24);
-        // - PULSE highlights wave crests & kick surges cleanly without random flickering
-        float pulseWaveGlow = 0.58 + 0.42 * smoothstep(-0.18, 0.26, sheetWave) + pulseWaveEnv * 0.75 + uKickFlare * 0.42;
-        float pulseVis = (0.36 + energyOpen * 0.62) * pulseWaveGlow;
-        // - ORBIT highlights the lush 3D planetary halo thickness smoothly
-        float orbitHaloGlow = 0.62 + 0.38 * (1.0 - sqrt(h3)) + uClimax * 0.34;
-        float orbitVis = (0.38 + energyOpen * 0.58) * orbitHaloGlow;
+        // - PULSE highlights spiral arm spines, galactic core bulge, and outward kick density waves
+        float armSpine = exp(-pow(gArm * 1.48, 2.0));
+        float coreBulge = exp(-rNorm * 1.15) * 0.42;
+        float pulseGalGlow = 0.44 + armSpine * 0.56 + coreBulge + pulseWaveEnv * 0.78 + uKickFlare * 0.38;
+        float pulseVis = (0.38 + energyOpen * 0.60) * pulseGalGlow;
+        // - ORBIT highlights dense inner main ring + delicate outer companion ring
+        float ringSpine = exp(-pow(gRing * 1.75, 2.0));
+        float orbitRingGlow = mix(0.68, 0.46, isOuterRing) + ringSpine * 0.46 + uClimax * 0.30;
+        float orbitVis = (0.40 + energyOpen * 0.58) * orbitRingGlow;
 
         float modeVis = pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z;
-        float foreTrans = mix(1.0, mix(0.60 + uClimax * 0.16, 0.92, uCompMode), isFore);
+        float foreTrans = mix(1.0, mix(0.62 + uClimax * 0.16, 0.92, uCompMode), isFore);
         // Smooth phrase-level breathing (ZERO frantic random twinkle, ZERO high-freq shimmer!)
-        layerSparkAdd = (pulseWaveEnv * 0.48 + uKickFlare * 0.28) * uModeW.x * (1.0 - vBokeh * 0.7);
-        flowAlphaMul = clamp(mirrorClean * compactMargin * modeVis * foreTrans * (0.76 + 0.24 * breathe) * (1.0 - vBokeh * 0.24), 0.0, 1.25);
+        layerSparkAdd = (pulseWaveEnv * 0.52 + uKickFlare * 0.26 * armSpine) * uModeW.x * (1.0 - vBokeh * 0.7);
+        flowAlphaMul = clamp(mirrorClean * compactMargin * modeVis * foreTrans * (0.78 + 0.22 * breathe) * (1.0 - vBokeh * 0.22), 0.0, 1.28);
       } else {
         if (uPassMode > 1.5) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
