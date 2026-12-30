@@ -229,22 +229,23 @@
   .sheet-row {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
   }
 
   .pill-btn {
     flex: 1;
+    min-width: 0;
     height: 33px;
-    padding: 0 5px;
+    padding: 0 3px;
     border: 0;
     border-radius: 10px;
     cursor: pointer;
     background: linear-gradient(150deg, rgba(255, 255, 255, 0.065) 0%, var(--glass-fill) 55%, rgba(255, 255, 255, 0.015) 100%);
     color: var(--text-glass);
     font-family: var(--font-tech);
-    font-size: 9.2px;
+    font-size: 8.8px;
     font-weight: 400;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.05em;
     white-space: nowrap;
     display: flex;
     align-items: center;
@@ -267,8 +268,8 @@
   }
 
   .pill-btn svg {
-    width: 13px;
-    height: 13px;
+    width: 11px;
+    height: 11px;
     stroke: currentColor;
     fill: none;
     stroke-width: 1.35;
@@ -646,7 +647,7 @@
         <span>音源</span>
       </button>
       <button id="btn-bgcut" class="pill-btn is-active" type="button" aria-label="Background Cut">
-        <span>BG CUT</span>
+        <span>CUT</span>
       </button>
       <button id="btn-motion" class="pill-btn is-active" type="button" aria-label="Acoustic Motion Mode">
         <span id="motion-text">PULSE</span>
@@ -721,11 +722,10 @@
     </div>
 
     <div class="mini-actions">
-      <button id="btn-mic" class="circle-btn" type="button" aria-label="Microphone Input">
+      <button id="btn-next" class="circle-btn" type="button" aria-label="Next Track">
         <svg viewBox="0 0 18 18" aria-hidden="true">
-          <rect x="6.75" y="2.75" width="4.5" height="7.5" rx="2.25"/>
-          <path d="M4.5 9.2a4.5 4.5 0 0 0 9 0"/>
-          <line x1="9" y1="13.7" x2="9" y2="15.7"/>
+          <polygon class="fill-icon" points="4.6,4.8 11.4,9 4.6,13.2"/>
+          <rect class="fill-icon" x="12.2" y="4.8" width="1.7" height="8.4" rx="0.6"/>
         </svg>
       </button>
 
@@ -800,6 +800,7 @@
     buildMode: 'procedural',
     texAspect: 1.0,
     bgColor: [0, 0, 0],
+    auraColor: [0.95, 0.42, 0.14],
     bgLuma: 0,
     bgTol: 0.16,
     hasUniformBg: false,
@@ -813,6 +814,7 @@
    * ========================================================================= */
   const canvas = document.getElementById('gl-canvas');
   const playerAnchor = document.getElementById('player-anchor');
+  const miniPlayer = document.getElementById('mini-player');
   const controlSheet = document.getElementById('control-sheet');
   const toastEl = document.getElementById('toast');
   const vuBar = document.getElementById('vu-bar');
@@ -830,7 +832,7 @@
   const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
   const tierText = document.getElementById('tier-text');
-  const btnMic = document.getElementById('btn-mic');
+  const btnNext = document.getElementById('btn-next');
   const btnPlay = document.getElementById('btn-play');
   const icoPlay = document.getElementById('ico-play');
   const icoPause = document.getElementById('ico-pause');
@@ -976,7 +978,8 @@
     peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, bassAvg: 0.10,
     avgEnergy: 0.12, prevMT: 0, relPeak: 0, shock: -1.0, shockCooldown: 0, flowTime: 0,
     onsetTimes: [], lastPeakSec: -10, lastStrikeSec: -10, strikeRate: 1.0,
-    estBpm: 112.0, bpmConf: 0.0, beatPhase: 0.0, beatIndex: 0, beatPulse: 0.0, barAccent: 0.0
+    estBpm: 112.0, bpmConf: 0.0, beatPhase: 0.0, beatIndex: 0, beatPulse: 0.0, barAccent: 0.0,
+    shortEnergy: 0.10, longEnergy: 0.14, valleyEnergy: 0.14, climaxActive: false, climax: 0.0
   };
 
   function ensureAudioContext() {
@@ -1005,7 +1008,7 @@
     if (micSrc) { try { micSrc.disconnect(); } catch (_) {} micSrc = null; }
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
     state.micActive = false;
-    btnMic.classList.remove('is-active');
+    // Mic button removed in Phase 3.7 (internal Android audio active)
   }
 
   async function toggleMic() {
@@ -1023,7 +1026,7 @@
       micSrc = ctx.createMediaStreamSource(stream);
       micSrc.connect(analyser);
       state.micActive = true;
-      btnMic.classList.add('is-active');
+      // Mic active
       showToast('Mic Live');
     } catch (_) {
       stopMic();
@@ -1109,10 +1112,36 @@
 
     const mode = state.motionMode; // 0: PULSE, 1: ORBIT, 2: STILL
 
-    // Rolling ~2.4s baseline for relative dynamic contrast (prevents flat loud rock choruses & catches quiet piano strikes)
+    // Rolling ~2.4s baseline for relative dynamic contrast + 4-Cue Real-Time Climax Detector
     const energy = nBass * 0.46 + nMid * 0.36 + nTreble * 0.18;
     audioMetrics.avgEnergy += (energy - audioMetrics.avgEnergy) * Math.min(1.0, dt * 0.55);
     const rel = Math.max(0.0, Math.min(1.0, (energy - audioMetrics.avgEnergy * 0.88) * 3.4));
+
+    // Cue 1: Dual time-window (0.8s short block vs 15s verse/song baseline)
+    audioMetrics.shortEnergy += (energy - audioMetrics.shortEnergy) * Math.min(1.0, dt * 1.45);
+    audioMetrics.longEnergy += (energy - audioMetrics.longEnergy) * Math.min(1.0, dt * 0.075);
+    const ratioLift = Math.max(0.0, Math.min(1.0, (audioMetrics.shortEnergy / Math.max(0.09, audioMetrics.longEnergy) - 1.06) * 1.85));
+
+    // Cue 2: Full-spectrum density (geometric mean: bass + mid + treble firing simultaneously)
+    const specFull = Math.cbrt(Math.max(0.0, nBass * nMid * nTreble));
+    const fullDensity = Math.max(0.0, Math.min(1.0, (specFull - 0.24) * 2.2));
+
+    // Cue 3: Post-break drop surge (recent ~1.6s energy valley -> sharp expansion)
+    if (audioMetrics.shortEnergy < audioMetrics.valleyEnergy) {
+      audioMetrics.valleyEnergy += (audioMetrics.shortEnergy - audioMetrics.valleyEnergy) * Math.min(1.0, dt * 2.8);
+    } else {
+      audioMetrics.valleyEnergy += (audioMetrics.shortEnergy - audioMetrics.valleyEnergy) * Math.min(1.0, dt * 0.42);
+    }
+    const dropSurge = Math.max(0.0, Math.min(1.0, (audioMetrics.shortEnergy - audioMetrics.valleyEnergy - 0.10) * 3.6));
+
+    // Cue 4: Schmitt-trigger hysteresis + 2.5s cinematic release (zero flicker)
+    const climaxScore = hasSignal ? (ratioLift * 0.44 + fullDensity * 0.36 + dropSurge * 0.20) : 0.0;
+    if (!audioMetrics.climaxActive && climaxScore > 0.56) audioMetrics.climaxActive = true;
+    else if (audioMetrics.climaxActive && climaxScore < 0.34) audioMetrics.climaxActive = false;
+
+    const climaxTarget = audioMetrics.climaxActive ? Math.min(1.0, 0.45 + climaxScore * 0.65) : 0.0;
+    const climaxRate = climaxTarget > audioMetrics.climax ? Math.min(1.0, dt * 2.6) : Math.min(1.0, dt * 0.42);
+    audioMetrics.climax += (climaxTarget - audioMetrics.climax) * climaxRate;
 
     // Piano / minimalist key-strike accent on mid+treble transient + adaptive strike interval pacing
     const mtNow = nMid * 0.65 + nTreble * 0.55;
@@ -1597,6 +1626,27 @@
     }
     avgDev = borderSamples.length > 0 ? avgDev / borderSamples.length : 1;
 
+    // Fast saturation-weighted dominant primary color extraction for climax backlight aura
+    let aR = 0, aG = 0, aB = 0, aW = 0;
+    const aStep = Math.max(4, Math.floor(Math.min(w, h) / 22));
+    for (let y = aStep; y < h - aStep; y += aStep) {
+      for (let x = aStep; x < w - aStep; x += aStep) {
+        const p = (y * w + x) * 4;
+        if (data[p + 3] < 40) continue;
+        const r = data[p] / 255, g = data[p + 1] / 255, b = data[p + 2] / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        const sat = mx > 0.01 ? (mx - mn) / mx : 0;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const wt = (sat * sat + 0.04) * (lum > 0.10 && lum < 0.92 ? 1.0 : 0.2);
+        aR += r * wt; aG += g * wt; aB += b * wt; aW += wt;
+      }
+    }
+    if (aW > 0.001) {
+      let nr = aR / aW, ng = aG / aW, nb = aB / aW;
+      const mx = Math.max(nr, ng, nb, 0.001);
+      state.auraColor = [nr / mx, ng / mx, nb / mx];
+    }
+
     state.bgColor = [bgR, bgG, bgB];
     state.bgLuma = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
     state.bgTol = Math.max(0.16, Math.min(0.32, avgDev * 2.1 + 0.12));
@@ -1715,6 +1765,8 @@
     uniform float uMotion;
     uniform float uShock;
     uniform float uDyn;
+    uniform float uClimax;
+    uniform vec3 uAuraColor;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -1892,7 +1944,7 @@
         : (uMotion < 1.5 ? (uBass * 0.022 + uMid * 0.016) : (uBass * 0.006 + uOnset * 0.008));
       float scale = (1.65 / (2.35 / max(0.60, uZoom))) * (1.0 + scaleKick);
       vec2 p = world / scale;
-      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.055 + uBass * (uMotion > 1.5 ? 0.006 : 0.020));
+      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.088 + uBass * (uMotion > 1.5 ? 0.008 : 0.024) + uClimax * 0.018);
 
       float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
       float baseY = -spanY + 0.08;
@@ -1911,9 +1963,15 @@
       float horizon = exp(-abs(p.y - baseY) * 160.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.14 + uBass * 0.08);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : vec3(0.86, 0.92, 1.00)));
 
+      // Climax-only subtle deep backlight aura behind specimen (preserves pure OLED black during verses)
+      vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
+      float auraRad = length(p - vec2(0.0, 0.06));
+      float auraGlow = exp(-auraRad * 1.55) * smoothstep(1.85, 0.25, auraRad) * uClimax * (0.24 + uBass * 0.08);
+      vec3 backAura = auraHue * auraGlow * (1.0 - mainCol.a * 0.85);
+
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
-      outCol.rgb += hCol * horizon;
-      outCol.a = clamp(outCol.a + horizon, 0.0, 1.0);
+      outCol.rgb += backAura + hCol * horizon;
+      outCol.a = clamp(outCol.a + auraGlow * 0.85 + horizon, 0.0, 1.0);
 
       if (outCol.a <= 0.003) discard;
       gl_FragColor = outCol;
@@ -2118,6 +2176,9 @@
       float pShock = (uShock >= 0.0) ? exp(-pow((pRad - uShock * 1.15) / pRingW, 2.0)) * (1.0 - uShock) : 0.0;
       pos.z += pShock * (uMotion > 1.5 ? 0.035 : 0.085);
 
+      // Enhanced 2.5D sculptural depth separation during Micro-Drift & touch tilt
+      pos.z *= 1.38;
+
       float cx = cos(uRot.x), sx = sin(uRot.x);
       float cy = cos(uRot.y), sy = sin(uRot.y);
       vec3 pY = vec3(pos.x * cy + pos.z * sy, pos.y, -pos.x * sy + pos.z * cy);
@@ -2287,7 +2348,9 @@
       uCutBg: gl.getUniformLocation(reliefProg, 'uCutBg'),
       uMotion: gl.getUniformLocation(reliefProg, 'uMotion'),
       uShock: gl.getUniformLocation(reliefProg, 'uShock'),
-      uDyn: gl.getUniformLocation(reliefProg, 'uDyn')
+      uDyn: gl.getUniformLocation(reliefProg, 'uDyn'),
+      uClimax: gl.getUniformLocation(reliefProg, 'uClimax'),
+      uAuraColor: gl.getUniformLocation(reliefProg, 'uAuraColor')
     };
 
     pLocs = {
@@ -2407,9 +2470,14 @@
       state.targetRotX *= Math.pow(0.28, dt);
       state.targetRotY *= Math.pow(0.28, dt);
     }
+    // Autonomous Cinematic Micro-Drift (±2.5°-3.8° gentle 3D breathing synced to music)
+    const driftAmp = (state.motionMode === 2 ? 0.022 : 0.052) * (0.65 + audioMetrics.climax * 0.65 + audioMetrics.mid * 0.25);
+    const driftY = Math.sin(elapsedSec * 0.42 + audioMetrics.flowTime * 0.35) * driftAmp;
+    const driftX = Math.cos(elapsedSec * 0.31 + audioMetrics.flowTime * 0.22) * driftAmp * 0.58;
+
     const damp = 1.0 - Math.exp(-8.5 * dt);
-    state.rotX += (state.targetRotX + state.gyroX - state.rotX) * damp;
-    state.rotY += (state.targetRotY + state.gyroY - state.rotY) * damp;
+    state.rotX += (state.targetRotX + state.gyroX + (state.isDraggingCanvas ? 0 : driftX) - state.rotX) * damp;
+    state.rotY += (state.targetRotY + state.gyroY + (state.isDraggingCanvas ? 0 : driftY) - state.rotY) * damp;
     state.zoom += (state.targetZoom - state.zoom) * damp;
 
     if (!gl || !reliefProg || !pointProg) return;
@@ -2438,6 +2506,8 @@
     gl.uniform1f(rLocs.uMotion, state.motionMode);
     gl.uniform1f(rLocs.uShock, audioMetrics.shock);
     gl.uniform1f(rLocs.uDyn, audioMetrics.relPeak);
+    gl.uniform1f(rLocs.uClimax, audioMetrics.climax);
+    gl.uniform3f(rLocs.uAuraColor, state.auraColor[0], state.auraColor[1], state.auraColor[2]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -2722,6 +2792,8 @@
       if (nextTitle && nextTitle !== state.audioTitle) {
         audioMetrics.onsetTimes.length = 0;
         audioMetrics.bpmConf *= 0.20;
+        audioMetrics.climaxActive = false;
+        audioMetrics.climax *= 0.25;
       }
       state.audioTitle = nextTitle;
       if (artist) state.specimenName = formatSpecimenName(artist);
@@ -2776,7 +2848,42 @@
 
   metaCol.addEventListener('click', () => { haptic(6); setSheetOpen(!state.sheetOpen); });
   btnSheet.addEventListener('click', () => { haptic(6); setSheetOpen(!state.sheetOpen); });
-  btnMic.addEventListener('click', () => { haptic(8); toggleMic(); });
+  function triggerSkipNext() {
+    haptic(8);
+    if (window.MeridianAndroid && typeof window.MeridianAndroid.skipNext === 'function') {
+      window.MeridianAndroid.skipNext();
+      showToast('Next Track');
+    } else {
+      showToast('Native App Only');
+    }
+  }
+  function triggerSkipPrev() {
+    haptic(8);
+    if (window.MeridianAndroid && typeof window.MeridianAndroid.skipPrevious === 'function') {
+      window.MeridianAndroid.skipPrevious();
+      showToast('Prev Track');
+    } else {
+      showToast('Native App Only');
+    }
+  }
+  btnNext.addEventListener('click', triggerSkipNext);
+
+  // Mini-player horizontal swipe: swipe left = Next Track, swipe right = Prev Track
+  let mpStartX = 0, mpStartY = 0, mpSwiping = false;
+  miniPlayer.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    mpStartX = e.clientX; mpStartY = e.clientY; mpSwiping = true;
+  });
+  miniPlayer.addEventListener('pointerup', (e) => {
+    if (!mpSwiping) return;
+    mpSwiping = false;
+    const dx = e.clientX - mpStartX, dy = e.clientY - mpStartY;
+    if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      if (dx < 0) triggerSkipNext();
+      else triggerSkipPrev();
+    }
+  });
+  miniPlayer.addEventListener('pointercancel', () => { mpSwiping = false; });
   btnPlay.addEventListener('click', () => { haptic(8); togglePlay(); });
 
   btnBgCut.addEventListener('click', () => {

@@ -130,6 +130,26 @@ object MediaBridgeBus {
             false
         }
     }
+
+    fun skipNext(): Boolean {
+        val ctrl = activeController ?: return false
+        return try {
+            ctrl.transportControls.skipToNext()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun skipPrevious(): Boolean {
+        val ctrl = activeController ?: return false
+        return try {
+            ctrl.transportControls.skipToPrevious()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
 }
 
 class MeridianNotificationListener : NotificationListenerService() {

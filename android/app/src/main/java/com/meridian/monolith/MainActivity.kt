@@ -289,6 +289,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun skipNext() {
+            runOnUiThread { MediaBridgeBus.skipNext() }
+        }
+
+        @JavascriptInterface
+        fun skipPrevious() {
+            runOnUiThread { MediaBridgeBus.skipPrevious() }
+        }
+
+        @JavascriptInterface
         fun openPermissions() {
             runOnUiThread {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
