@@ -1318,8 +1318,10 @@
     // Phase 3.14: Psychoacoustic Tonality, Attack Slope, Reverb Tail & Silk Drift
     tonality: 0.50, attackSlope: 0.0, reverbTail: 0.0, silk: 0.0,
     prevEnergy: 0.0, prevFftMags: null,
-    // Phase 3.16: Zero-latency time-domain pluck transient bypass
-    pluck: 0.0, waveRmsAvg: 0.04
+    // Phase 3.16-3.17: Zero-latency pluck + Adaptive Beat-Locked Rhythm Engine
+    pluck: 0.0, waveRmsAvg: 0.04,
+    kickPulse: 0.0, snarePulse: 0.0, beatClock: 0.0, rhythmLock: 0.0,
+    kickFluxAvg: 0.025, snareFluxAvg: 0.025
   };
 
   function ensureAudioContext() {
@@ -1433,7 +1435,7 @@
     const sens = 0.35 + state.sen * 1.45;
 
     // Phase 3.16: Lower gentle-note floor so acoustic guitar & soft piano trigger instantaneously
-    let rawPluck = 0.0;
+    let rawPluck = 0.0, rawKickHit = 0.0, rawSnareHit = 0.0;
     const dynExp = 1.64 - state.sen * 0.30;
     const dynBoost = 0.88 + state.sen * 0.44;
     const shapeBand = (v) => {
@@ -1463,6 +1465,8 @@
       if (typeof nf.attackSlope === 'number') rawAttackSlope = Math.max(0.0, Math.min(1.0, nf.attackSlope));
       if (typeof nf.reverbTail === 'number') rawReverbTail = Math.max(0.0, Math.min(1.0, nf.reverbTail));
       if (typeof nf.pluck === 'number') rawPluck = Math.max(0.0, Math.min(1.0, nf.pluck * (0.82 + state.sen * 0.45)));
+      if (typeof nf.kickHit === 'number') rawKickHit = Math.max(0.0, Math.min(1.0, nf.kickHit * (0.85 + state.sen * 0.45)));
+      if (typeof nf.snareHit === 'number') rawSnareHit = Math.max(0.0, Math.min(1.0, nf.snareHit * (0.85 + state.sen * 0.45)));
       rawPitch = typeof nf.pitch === 'number'
         ? Math.max(0.0, Math.min(1.0, nf.pitch))
         : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
@@ -1515,9 +1519,13 @@
 
       // Web Audio log spectral centroid + tonality (1 - flatness) + positive spectral flux
       let wLog = 0, wE = 0, geoLogSum = 0, arithSum = 0, flatCnt = 0, posFlux = 0;
+      let kickFlux = 0, kickCnt = 0, snareFlux = 0, snareCnt = 0;
       const pEnd = Math.min(maxBin, Math.floor(8000 / binHz));
       const fStart = Math.max(2, Math.floor(120 / binHz));
       const fEnd = Math.min(maxBin, Math.floor(5800 / binHz));
+      const kEnd = Math.max(2, Math.min(maxBin, Math.floor(180 / binHz)));
+      const sStart = Math.max(3, Math.floor(1100 / binHz));
+      const sEnd = Math.min(maxBin, Math.floor(6200 / binHz));
       if (!audioMetrics.prevFftMags || audioMetrics.prevFftMags.length <= pEnd) {
         audioMetrics.prevFftMags = new Float32Array(pEnd + 1);
       }
@@ -1528,8 +1536,14 @@
         wLog += Math.log(Math.max(40, i * binHz)) * e;
         wE += e;
         const diff = m - pm[i];
-        if (diff > 0) posFlux += diff;
-        pm[i] = pm[i] * 0.55 + m * 0.45;
+        if (diff > 0) {
+          posFlux += diff;
+          if (i <= kEnd) kickFlux += diff;
+          if (i >= sStart && i <= sEnd) snareFlux += diff;
+        }
+        if (i <= kEnd) kickCnt++;
+        if (i >= sStart && i <= sEnd) snareCnt++;
+        pm[i] = pm[i] * 0.42 + m * 0.58;
         if (i >= fStart && i <= fEnd) {
           const pwr = e + 1e-6;
           geoLogSum += Math.log(pwr);
@@ -1537,6 +1551,15 @@
           flatCnt++;
         }
       }
+      const kNorm = kickCnt > 0 ? kickFlux / kickCnt : 0;
+      const sNorm = snareCnt > 0 ? snareFlux / snareCnt : 0;
+      audioMetrics.kickFluxAvg = Math.max(0.008, audioMetrics.kickFluxAvg * 0.86 + kNorm * 0.14);
+      audioMetrics.snareFluxAvg = Math.max(0.006, audioMetrics.snareFluxAvg * 0.86 + sNorm * 0.14);
+      const kRat = kNorm / audioMetrics.kickFluxAvg;
+      const sRat = sNorm / audioMetrics.snareFluxAvg;
+      if (kRat > 1.22 && nBass > 0.12) rawKickHit = Math.min(1.0, (kRat - 1.15) * 1.15 * (0.45 + nBass * 0.65));
+      if (sRat > 1.20 && (nMid + nTreble) > 0.16) rawSnareHit = Math.min(1.0, (sRat - 1.12) * 1.10 * (0.45 + nMid * 0.40 + nTreble * 0.40));
+      rawOnset = Math.max(rawOnset, rawKickHit, rawSnareHit);
       if (wE > 1e-5) {
         rawPitch = Math.max(0, Math.min(1, (wLog / wE - Math.log(80)) / (Math.log(5400) - Math.log(80))));
       }
@@ -1843,14 +1866,31 @@
     }
     audioMetrics.prevEnergy = audioMetrics.prevEnergy * 0.75 + rawEnergy * 0.25;
 
+    // Phase 3.17: Beat-Locked Kick/Snare Impulses, Rhythm Lock & Beat-Integral Clock
+    const kIn = hasSignal ? Math.min(1.0, Math.max(rawKickHit, rawOnset * (nBass > 0.35 ? 0.85 : 0.0))) : 0.0;
+    const sIn = hasSignal ? Math.min(1.0, Math.max(rawSnareHit, mtStrike * 0.55)) : 0.0;
+    audioMetrics.kickPulse = Math.max(audioMetrics.kickPulse * Math.exp(-dt * 10.5), kIn);
+    audioMetrics.snarePulse = Math.max(audioMetrics.snarePulse * Math.exp(-dt * 13.0), sIn);
+
+    const beatEnergy = Math.max(kIn, sIn * 0.85);
+    if (beatEnergy > 0.22) {
+      audioMetrics.rhythmLock = Math.min(1.0, audioMetrics.rhythmLock + beatEnergy * 0.32);
+    } else {
+      audioMetrics.rhythmLock *= Math.exp(-dt * 0.55);
+    }
+    // Beat-driven integral clock: surges cleanly on kick/snare hits and eases off between beats
+    audioMetrics.beatClock += dt * (0.14 + audioMetrics.kickPulse * 2.55 + audioMetrics.snarePulse * 1.85 + audioMetrics.laminar * 0.45);
+
+    // Automatically suppress Silk Drift when a rhythmic beat is locked (keeps solo piano/Bon Iver silky without blunting rhythmic tracks)
     const silkRaw = hasSignal
       ? Math.max(0.0, Math.min(1.0,
           (audioMetrics.tonality * 0.72 + audioMetrics.reverbTail * 0.52 + audioMetrics.sustain * 0.30) *
           (1.0 - audioMetrics.turbulence * 0.78) *
+          (1.0 - audioMetrics.rhythmLock * 0.85) *
           (0.28 + audioMetrics.quietGate * 0.72)
         ))
       : 0.24;
-    audioMetrics.silk += (silkRaw - audioMetrics.silk) * Math.min(1.0, dt * (silkRaw > audioMetrics.silk ? 16.0 : 1.6));
+    audioMetrics.silk += (silkRaw - audioMetrics.silk) * Math.min(1.0, dt * (silkRaw > audioMetrics.silk ? 16.0 : 2.6));
 
     // Stage Lighting Dynamics (instant attack on note strike, silky atmospheric release)
     const lightTarget = hasSignal
@@ -1862,7 +1902,7 @@
     const slowMo = 1.0 - audioMetrics.breakFreeze * 0.84;
     let flowSpeed;
     if (mode === 0) {
-      flowSpeed = (0.02 + audioMetrics.laminar * 0.36 + audioMetrics.turbulence * 0.82 + audioMetrics.releaseBurst * 0.45) * slowMo;
+      flowSpeed = (0.02 + audioMetrics.kickPulse * 0.72 + audioMetrics.snarePulse * 0.55 + audioMetrics.laminar * 0.34 + audioMetrics.turbulence * 0.78 + audioMetrics.releaseBurst * 0.45) * slowMo;
     } else if (mode === 1) {
       flowSpeed = (0.02 + audioMetrics.laminar * 0.30 + audioMetrics.turbulence * 0.55 + audioMetrics.releaseBurst * 0.28) * slowMo;
     } else {
@@ -2383,6 +2423,9 @@
     uniform float uSilk;
     uniform float uAttackSlope;
     uniform float uPluck;
+    uniform float uKick;
+    uniform float uSnare;
+    uniform float uBeatClock;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -2518,13 +2561,13 @@
       // Phase 3.14: Living Acoustic Membrane Contour (wave-modulated boundary reacting to pitch, intensity & silk breath)
       vec2 uvC = (uvP - 0.5) * 2.0;
       float theta = atan(uvC.y, uvC.x);
-      float waveBreath = sin(theta * 2.0 + uTime * 0.65) * (0.014 + uSilk * 0.022);
-      float waveBass = sin(theta * 3.0 - uTime * 1.45) * (uBass * 0.042 + uClimax * 0.018);
-      float waveMid = sin(theta * 5.0 + uTime * 2.35 + uPitch * 4.2) * (uVocal * 0.028 + uMid * 0.020);
+      float waveBreath = sin(theta * 2.0 + uTime * 0.45 + uBeatClock * 0.55) * (0.010 + uSilk * 0.022);
+      float waveBass = sin(theta * 3.0 - uBeatClock * 1.25) * (uKick * 0.062 + uBass * 0.024 + uClimax * 0.016);
+      float waveMid = sin(theta * 5.0 + uBeatClock * 1.85 + uPitch * 4.2) * (uVocal * 0.024 + uMid * 0.018);
       float hiLobes = 9.0 + floor(uPitch * 5.0);
-      float waveHigh = sin(theta * hiLobes - uTime * 5.8) * (uTreble * 0.018 + uAttackSlope * 0.022 + uOnset * 0.016 + uPluck * 0.032);
-      float contourWave = waveBreath + waveBass + waveMid + waveHigh;
-      vec2 q = abs(uvC) - vec2(0.80 + contourWave);
+      float waveHigh = sin(theta * hiLobes - uBeatClock * 3.2 - uTime * 1.8) * (uSnare * 0.042 + uTreble * 0.014 + uPluck * 0.030);
+      float contourWave = waveBreath + waveBass + waveMid + waveHigh + uKick * 0.028;
+      vec2 q = abs(uvC) - vec2(0.79 + contourWave);
       float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
       float edgeFeather = mix(0.16, 0.34, clamp(uClimax * 0.62 + uSilk * 0.44 + uOnset * 0.34, 0.0, 1.0));
       float softFrameFade = 1.0 - smoothstep(0.01, edgeFeather, boxDist);
@@ -2588,8 +2631,8 @@
       else world.y /= uAspect;
 
       float scaleKick = uMotion < 0.5
-        ? (uBass * 0.036 + uDyn * 0.024)
-        : (uMotion < 1.5 ? (uBass * 0.022 + uMid * 0.016) : (uBass * 0.006 + uOnset * 0.008));
+        ? (uKick * 0.048 + uSnare * 0.016 + uBass * 0.020 + uDyn * 0.018)
+        : (uMotion < 1.5 ? (uKick * 0.030 + uBass * 0.016 + uMid * 0.012) : (uKick * 0.016 + uPluck * 0.010));
       float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleKick);
       vec2 p = world / scale;
       // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
@@ -2619,11 +2662,12 @@
       float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.10 + uBass * 0.05 + drumSpot * 0.24);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
 
-      // Stage Lighting Dynamics (gentle eye-friendly ceiling in SILK/VELVET)
-      float eyeCare = uPreset >= 4.5 ? 0.52 : (uPreset >= 3.5 ? 0.78 : 1.0);
-      float stageGain = mix(0.86, 0.86 + 0.32 * eyeCare, uStageLight);
+      // Stage Lighting Dynamics + crisp beat pulse (keeps SILK/VELVET gentle yet rhythmically alive)
+      float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
+      float beatBright = (uKick * 0.16 + uSnare * 0.09) * eyeCare;
+      float stageGain = mix(0.86, 0.86 + 0.32 * eyeCare, uStageLight) + beatBright;
       mainCol.rgb *= stageGain;
-      reflCol.rgb *= mix(0.76, 0.76 + 0.40 * eyeCare, uStageLight);
+      reflCol.rgb *= mix(0.76, 0.76 + 0.40 * eyeCare, uStageLight) + beatBright * 0.85;
 
       // Deep backlight aura: near-invisible in quiet void, blooms wide behind specimen on drops & choruses
       vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
@@ -2692,6 +2736,9 @@
     uniform float uReverbTail;
     uniform float uAttackSlope;
     uniform float uPluck;
+    uniform float uKick;
+    uniform float uSnare;
+    uniform float uBeatClock;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2823,7 +2870,8 @@
 
         // 3) FULL-CANVAS TURBULENT LIBERATION (expands 2.8x across the entire OLED viewport on drops & choruses)
         float scaleExp = 1.0 + uExpand * 1.85;
-        vec3 q = pos * 2.1 + vec3(uTime * 0.92 * (baseWindX >= 0.0 ? 1.0 : -1.0), -uTime * 0.56, uTime * 0.74);
+        float tAdv = uBeatClock * 0.82 + uTime * 0.24;
+        vec3 q = pos * 2.1 + vec3(tAdv * (baseWindX >= 0.0 ? 1.0 : -1.0), -tAdv * 0.56, tAdv * 0.74);
         float curlX = sin(q.y * 1.8 + q.z * 1.5 + h1 * 6.283) - cos(q.z * 2.2 - q.x * 1.2);
         float curlY = cos(q.x * 1.7 - q.z * 1.6 + h2 * 6.283) + sin(q.z * 2.0 + q.y * 1.3);
         float curlZ = sin(q.x * 2.0 + q.y * 1.7 + h3 * 6.283) - cos(q.y * 1.8 - q.x * 1.4);
@@ -2833,7 +2881,7 @@
         vec3 turbDisp = vec3(curlVec.xy * 0.28 * turbReach, curlVec.z * 0.30 * turbReach + zRush);
         // Full-viewport outward liberation burst on choruses & brass/drum drops
         vec2 radialOut = normalize(pos.xy + vec2(cos(seed * 37.0), sin(seed * 37.0)) * 0.10);
-        turbDisp.xy += radialOut * (uExpand * 0.68 + uDrumHit * uClimax * 0.32) * pow(life, 0.70);
+        turbDisp.xy += radialOut * (uExpand * 0.65 + uKick * 0.28 + uSnare * 0.38 + uDrumHit * uClimax * 0.30) * pow(life, 0.68);
 
         // 4) SILK DRIFT STATE (Bon Iver / Solo Piano: translucent slow silk veil + gentle upward warmth motes + water-drop attack ripple)
         float silkLife = fract(h2 + uTime * (0.048 + h1 * 0.052) * (0.65 + uReverbTail * 0.65));
@@ -2844,7 +2892,7 @@
         vec2 silkRad = normalize(pos.xy + vec2(0.001, 0.001));
         vec3 silkDisp = vec3(silkWaveX + silkRad.x * pianoRipple, silkLiftY + silkRad.y * pianoRipple, silkDepthZ);
 
-        pos = restPos + lamDisp + silkDisp * uSilk * (1.0 - uTurbulence * 0.65) + turbDisp * max(uTurbulence, uExpand * 0.65);
+        pos = restPos + lamDisp + silkDisp * uSilk * (1.0 - uTurbulence * 0.65) + turbDisp * max(max(uTurbulence, uExpand * 0.65), uKick * 0.45 + uSnare * 0.55);
 
         // Keep obsidian mirror floor cleanly unobstructed
         float mirrorClean = smoothstep(-0.84, -0.48, pos.y);
@@ -2854,9 +2902,9 @@
         float lifeMask = mix(0.45, mix(advEnv * 1.42, silkEnv * 1.05, uSilk * (1.0 - uTurbulence)), activeBlend);
         float contourPref = smoothstep(0.05, 0.48, edge + colData.a * 0.42);
         // Dramatic Stage Lighting Contrast (plus soft enveloping presence during Silk Drift)
-        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.78 + uExpand * 0.52 + uLaminar * 0.35 + uSilk * 0.34 + uPluck * 0.48, 0.0, 1.0));
+        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.75 + uExpand * 0.50 + uLaminar * 0.34 + uSilk * 0.34 + uPluck * 0.44 + uKick * 0.58 + uSnare * 0.62, 0.0, 1.0));
         float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.2 + h2 * 5.4) + seed * 61.0), 3.0);
-        layerSparkAdd = twinkle * step(0.83, h4) * (uTurbulence * 1.05 + uExpand * 0.55 + uHighSpark * 0.75) * smoothstep(0.32, 0.85, length(pos.xy));
+        layerSparkAdd = twinkle * step(0.82, h4) * (uTurbulence * 1.05 + uSnare * 0.95 + uExpand * 0.55 + uHighSpark * 0.75) * smoothstep(0.28, 0.85, length(pos.xy));
         flowAlphaMul = clamp(mirrorClean * lifeMask * (0.26 + contourPref * 0.74) * dynVis, 0.0, 1.38);
       } else {
         // ANCHORED SPECIMEN CORE (64%): Razor-sharp artwork + Vocal Breath Lift + Dynamic Drop Punch
@@ -2868,10 +2916,10 @@
         pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp * 1.15;
 
         // Dramatic Z-depth relief that stays calm in quiet intros & surges powerfully on drops
-        float punch = uQuietGate * (uBass * 0.75 + uTurbulence * 0.55 + uClimax * 0.45);
+        float punch = uQuietGate * (uBass * 0.60 + uTurbulence * 0.50 + uClimax * 0.40) + uKick * 0.92;
         if (uMotion < 0.5) {
-          pos.z += punch * (0.095 + edge * 0.115) + uDyn * 0.055;
-          pos.xy *= 1.0 + punch * 0.028 + uDyn * 0.018 + vocalBreath * 0.012;
+          pos.z += punch * (0.095 + edge * 0.115) + uDyn * 0.050 + uSnare * 0.035;
+          pos.xy *= 1.0 + punch * 0.030 + uKick * 0.022 + uDyn * 0.016 + vocalBreath * 0.012;
         } else if (uMotion < 1.5) {
           pos.z += punch * (0.060 + edge * 0.068) + uMid * 0.032;
           pos.xy *= 1.0 + punch * 0.018 + vocalBreath * 0.014;
@@ -3086,7 +3134,10 @@
       uTreble: gl.getUniformLocation(reliefProg, 'uTreble'),
       uSilk: gl.getUniformLocation(reliefProg, 'uSilk'),
       uAttackSlope: gl.getUniformLocation(reliefProg, 'uAttackSlope'),
-      uPluck: gl.getUniformLocation(reliefProg, 'uPluck')
+      uPluck: gl.getUniformLocation(reliefProg, 'uPluck'),
+      uKick: gl.getUniformLocation(reliefProg, 'uKick'),
+      uSnare: gl.getUniformLocation(reliefProg, 'uSnare'),
+      uBeatClock: gl.getUniformLocation(reliefProg, 'uBeatClock')
     };
 
     pLocs = {
@@ -3135,7 +3186,10 @@
       uSilk: gl.getUniformLocation(pointProg, 'uSilk'),
       uReverbTail: gl.getUniformLocation(pointProg, 'uReverbTail'),
       uAttackSlope: gl.getUniformLocation(pointProg, 'uAttackSlope'),
-      uPluck: gl.getUniformLocation(pointProg, 'uPluck')
+      uPluck: gl.getUniformLocation(pointProg, 'uPluck'),
+      uKick: gl.getUniformLocation(pointProg, 'uKick'),
+      uSnare: gl.getUniformLocation(pointProg, 'uSnare'),
+      uBeatClock: gl.getUniformLocation(pointProg, 'uBeatClock')
     };
 
     quadVbo = gl.createBuffer();
@@ -3283,6 +3337,9 @@
     gl.uniform1f(rLocs.uSilk, audioMetrics.silk);
     gl.uniform1f(rLocs.uAttackSlope, audioMetrics.attackSlope);
     gl.uniform1f(rLocs.uPluck, audioMetrics.pluck);
+    gl.uniform1f(rLocs.uKick, audioMetrics.kickPulse);
+    gl.uniform1f(rLocs.uSnare, audioMetrics.snarePulse);
+    gl.uniform1f(rLocs.uBeatClock, audioMetrics.beatClock);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -3336,6 +3393,9 @@
       gl.uniform1f(pLocs.uReverbTail, audioMetrics.reverbTail);
       gl.uniform1f(pLocs.uAttackSlope, audioMetrics.attackSlope);
       gl.uniform1f(pLocs.uPluck, audioMetrics.pluck);
+      gl.uniform1f(pLocs.uKick, audioMetrics.kickPulse);
+      gl.uniform1f(pLocs.uSnare, audioMetrics.snarePulse);
+      gl.uniform1f(pLocs.uBeatClock, audioMetrics.beatClock);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -3888,7 +3948,7 @@
         showToast('Linked · ' + sourceName);
       }
     },
-    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck) {
+    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit) {
       const pkt = {
         t: performance.now(),
         bass: bass || 0,
@@ -3901,7 +3961,9 @@
         tonality: typeof tonality === 'number' ? tonality : undefined,
         attackSlope: typeof attackSlope === 'number' ? attackSlope : undefined,
         reverbTail: typeof reverbTail === 'number' ? reverbTail : undefined,
-        pluck: typeof pluck === 'number' ? pluck : undefined
+        pluck: typeof pluck === 'number' ? pluck : undefined,
+        kickHit: typeof kickHit === 'number' ? kickHit : undefined,
+        snareHit: typeof snareHit === 'number' ? snareHit : undefined
       };
       state.nativeFftOverride = pkt;
       nativeFftRing.push(pkt);

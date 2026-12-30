@@ -21,21 +21,23 @@ class AudioVisualizerBridge(
         tonality: Float,
         attackSlope: Float,
         reverbTail: Float,
-        pluck: Float
+        pluck: Float,
+        kickHit: Float,
+        snareHit: Float
     ) -> Unit
 ) {
     private var visualizer: Visualizer? = null
-    private var peakBass = 0.22f
-    private var peakMid = 0.20f
+    private var peakBass = 0.20f
+    private var peakMid = 0.18f
     private var peakTreble = 0.14f
-    private var peakVocal = 0.18f
-    private var bassAvg = 0.08f
-    private var snareAvg = 0.08f
+    private var peakVocal = 0.16f
+    private var kickFluxAvg = 0.025f
+    private var snareFluxAvg = 0.025f
     private var prevVocal = 0.0f
     private var sustainEnv = 0.0f
     private var prevEnergy = 0.0f
     private var reverbEnv = 0.0f
-    private var prevMags = FloatArray(128)
+    private var prevMags = FloatArray(256)
     @Volatile private var waveRmsAvg = 0.04f
     @Volatile private var wavePluck = 0.0f
     private var lastEmitMs = 0L
@@ -45,7 +47,6 @@ class AudioVisualizerBridge(
         return try {
             val viz = Visualizer(0)
             val range = Visualizer.getCaptureSizeRange()
-            // Phase 3.16: 512-sample capture halves FFT window latency while preserving musical resolution
             val captureSize = min(512, range[1]).coerceAtLeast(range[0])
             viz.captureSize = captureSize
             val rate = min(Visualizer.getMaxCaptureRate(), 60000)
@@ -86,10 +87,9 @@ class AudioVisualizerBridge(
         }
         val rms = sqrt(sumSq / n).toFloat()
         val delta = rms - waveRmsAvg
-        waveRmsAvg = waveRmsAvg * 0.82f + rms * 0.18f
-        // Instant time-domain transient detector (captures acoustic guitar plucks & piano hammers in milliseconds)
-        val transient = if (delta > 0.014f) min(1.0f, delta * 9.5f + peak * 0.28f) else 0f
-        wavePluck = max(wavePluck * 0.72f, transient)
+        waveRmsAvg = waveRmsAvg * 0.80f + rms * 0.20f
+        val transient = if (delta > 0.012f) min(1.0f, delta * 10.5f + peak * 0.28f) else 0f
+        wavePluck = max(wavePluck * 0.70f, transient)
     }
 
     private fun processFft(fft: ByteArray, sampleRateHz: Double) {
@@ -131,34 +131,23 @@ class AudioVisualizerBridge(
         val nTreble = min(1.0f, rawTreble / peakTreble)
         val nVocal = min(1.0f, rawVocal / peakVocal)
 
-        bassAvg = bassAvg * 0.84f + nBass * 0.16f
-        val snareNow = nMid * 0.65f + nTreble * 0.50f
-        snareAvg = snareAvg * 0.84f + snareNow * 0.16f
-
-        val kickDelta = nBass - bassAvg
-        val snareDelta = snareNow - snareAvg
-        val kickOnset = if (kickDelta > 0.11f) min(1.0f, kickDelta * 3.0f) else 0f
-        val snareOnset = if (snareDelta > 0.11f) min(1.0f, snareDelta * 2.8f) else 0f
-        val onset = max(kickOnset, snareOnset)
-
-        val vocalFlux = abs(nVocal - prevVocal)
-        prevVocal = prevVocal * 0.60f + nVocal * 0.40f
-        val isSustained = nVocal > 0.16f && vocalFlux < 0.15f && onset < 0.36f
-        sustainEnv = if (isSustained) {
-            min(1.0f, sustainEnv + (nVocal - 0.10f) * 0.24f)
-        } else {
-            max(0.0f, sustainEnv * if (nVocal < 0.10f) 0.82f else 0.93f)
-        }
-
         var wLogSum = 0.0
         var wSum = 0.0
         var geoLogSum = 0.0
         var arithSum = 0.0
         var flatCount = 0
         var posFlux = 0.0
+        var kickFlux = 0.0
+        var kickCnt = 0
+        var snareFlux = 0.0
+        var snareCnt = 0
+
         val pEnd = min(bins - 1, (8000.0 / binHz).toInt())
         val fStart = max(2, (120.0 / binHz).toInt())
         val fEnd = min(bins - 1, (5800.0 / binHz).toInt())
+        val kEnd = max(2, min(bins - 1, (180.0 / binHz).toInt()))
+        val sStart = max(3, (1100.0 / binHz).toInt())
+        val sEnd = min(bins - 1, (6200.0 / binHz).toInt())
         if (prevMags.size <= pEnd) prevMags = FloatArray(pEnd + 1)
 
         for (i in 1..pEnd) {
@@ -171,8 +160,14 @@ class AudioVisualizerBridge(
             wSum += e
 
             val diff = mag - prevMags[i].toDouble()
-            if (diff > 0.0) posFlux += diff
-            prevMags[i] = (prevMags[i] * 0.50f + mag.toFloat() * 0.50f)
+            if (diff > 0.0) {
+                posFlux += diff
+                if (i <= kEnd) kickFlux += diff
+                if (i in sStart..sEnd) snareFlux += diff
+            }
+            if (i <= kEnd) kickCnt++
+            if (i in sStart..sEnd) snareCnt++
+            prevMags[i] = (prevMags[i] * 0.42f + mag.toFloat() * 0.58f)
 
             if (i in fStart..fEnd) {
                 val pwr = e + 1e-6
@@ -180,6 +175,31 @@ class AudioVisualizerBridge(
                 arithSum += pwr
                 flatCount++
             }
+        }
+
+        // Phase 3.17: Adaptive Sub-Band Positive Flux Beat Detector (cuts through compressed wall-of-sound tracks)
+        val kNorm = if (kickCnt > 0) (kickFlux / kickCnt).toFloat() else 0f
+        val sNorm = if (snareCnt > 0) (snareFlux / snareCnt).toFloat() else 0f
+        kickFluxAvg = max(0.008f, kickFluxAvg * 0.86f + kNorm * 0.14f)
+        snareFluxAvg = max(0.006f, snareFluxAvg * 0.86f + sNorm * 0.14f)
+
+        val kickRatio = kNorm / kickFluxAvg
+        val snareRatio = sNorm / snareFluxAvg
+        val kickHit = if (kickRatio > 1.22f && nBass > 0.12f) {
+            min(1.0f, (kickRatio - 1.15f) * 1.15f * (0.45f + nBass * 0.65f))
+        } else 0f
+        val snareHit = if (snareRatio > 1.20f && (nMid + nTreble) > 0.16f) {
+            min(1.0f, (snareRatio - 1.12f) * 1.10f * (0.45f + nMid * 0.40f + nTreble * 0.40f))
+        } else 0f
+        val onset = max(kickHit, snareHit)
+
+        val vocalFlux = abs(nVocal - prevVocal)
+        prevVocal = prevVocal * 0.60f + nVocal * 0.40f
+        val isSustained = nVocal > 0.16f && vocalFlux < 0.15f && onset < 0.36f
+        sustainEnv = if (isSustained) {
+            min(1.0f, sustainEnv + (nVocal - 0.10f) * 0.24f)
+        } else {
+            max(0.0f, sustainEnv * if (nVocal < 0.10f) 0.82f else 0.93f)
         }
 
         val pitch = if (wSum > 1e-5) {
@@ -203,10 +223,10 @@ class AudioVisualizerBridge(
         }
         prevEnergy = prevEnergy * 0.70f + energyNow * 0.30f
 
-        val pluckNow = max(wavePluck, min(1.0f, attackSlope * 0.85f + snareOnset * 0.55f))
+        val pluckNow = max(wavePluck, min(1.0f, attackSlope * 0.85f + snareHit * 0.65f))
         wavePluck *= 0.68f
 
-        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv, pluckNow)
+        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv, pluckNow, kickHit, snareHit)
     }
 
     fun stop() {
