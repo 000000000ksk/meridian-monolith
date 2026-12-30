@@ -280,7 +280,7 @@
 
   .preset-bar {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 5px;
   }
 
@@ -398,11 +398,11 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 4px;
   }
 
   .mode-pill {
-    height: 25px;
+    height: 21px;
     padding: 0 10px;
     border: 0;
     border-radius: 8px;
@@ -829,6 +829,14 @@
         <span class="swatch" style="background:conic-gradient(from 45deg,#ff3b6b,#ffd23f,#28e0b9,#4b7bff,#ff3b6b); color:#ff4f7b;"></span>
         <span>CHROMA</span>
       </button>
+      <button class="preset-chip" type="button" data-preset-btn="4">
+        <span class="swatch" style="background:linear-gradient(135deg,#f6e6d4,#c8dce8,#e8c8d4); color:#ebd9c8;"></span>
+        <span>SILK</span>
+      </button>
+      <button class="preset-chip" type="button" data-preset-btn="5">
+        <span class="swatch" style="background:linear-gradient(135deg,#b58868,#7a6258,#9c7c68); color:#b58868;"></span>
+        <span>VELVET</span>
+      </button>
     </div>
 
     <div class="dial-panel">
@@ -856,6 +864,10 @@
         <button id="mode-sen" class="mode-pill" type="button" data-mode="sen">
           <span>SEN</span>
           <span id="val-sen">0.70</span>
+        </button>
+        <button id="mode-zom" class="mode-pill" type="button" data-mode="zom">
+          <span>ZOM</span>
+          <span id="val-zom">1.00x</span>
         </button>
       </div>
     </div>
@@ -930,7 +942,7 @@
    * ========================================================================= */
   const MAX_POINTS = 240000;
   const TIERS = [80000, 160000, 240000];
-  const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID'];
+  const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID', 'CHROMA SILK', 'CHROMA VELVET'];
   const MOTION_MODES = ['PULSE', 'ORBIT', 'STILL'];
   const ARC_LEN = 174.36;
 
@@ -957,6 +969,8 @@
     rotY: 0,
     targetRotX: 0,
     targetRotY: 0,
+    rotVelX: 0,
+    rotVelY: 0,
     gyroX: 0,
     gyroY: 0,
     zoom: 1.0,
@@ -1020,12 +1034,14 @@
   const modeBtns = {
     lum: document.getElementById('mode-lum'),
     den: document.getElementById('mode-den'),
-    sen: document.getElementById('mode-sen')
+    sen: document.getElementById('mode-sen'),
+    zom: document.getElementById('mode-zom')
   };
   const modeVals = {
     lum: document.getElementById('val-lum'),
     den: document.getElementById('val-den'),
-    sen: document.getElementById('val-sen')
+    sen: document.getElementById('val-sen'),
+    zom: document.getElementById('val-zom')
   };
   const vaultStrip = document.getElementById('vault-strip');
   const vaultLabel = document.getElementById('vault-label');
@@ -1240,7 +1256,7 @@
         tx.objectStore('settings').put({
           id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut,
           lum: state.lum, den: state.den, sen: state.sen,
-          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId
+          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -1290,7 +1306,10 @@
     // Phase 3.11-3.12: Fluid Phase-Transition, Break Freeze/Release, Full-Canvas Expansion & Stage Lighting
     laminar: 0.0, turbulence: 0.0, quietGate: 0.0, impactZoom: 0.0,
     breakFreeze: 0.0, releaseBurst: 0.0, expand: 0.0, stageLight: 0.0,
-    zoomSpring: 0.0, zoomVel: 0.0
+    zoomSpring: 0.0, zoomVel: 0.0,
+    // Phase 3.14: Psychoacoustic Tonality, Attack Slope, Reverb Tail & Silk Drift
+    tonality: 0.50, attackSlope: 0.0, reverbTail: 0.0, silk: 0.0,
+    prevEnergy: 0.0, prevFftMags: null
   };
 
   function ensureAudioContext() {
@@ -1397,6 +1416,7 @@
   function updateAudioMetrics(dt) {
     let nBass = 0, nMid = 0, nTreble = 0, rawOnset = 0, rawPitch = 0.50;
     let nVocal = 0, rawSustain = -1;
+    let rawTonality = -1, rawAttackSlope = -1, rawReverbTail = -1;
     let hasStereo = false, realDrumPan = 0, realVocalPan = 0, realHighPan = 0;
     let hasSignal = false;
     const sens = 0.35 + state.sen * 1.45;
@@ -1419,6 +1439,9 @@
         ? shapeBand(nf.vocal)
         : Math.min(1.0, nMid * 0.85 + nTreble * 0.15);
       if (typeof nf.sustain === 'number') rawSustain = Math.max(0.0, Math.min(1.0, nf.sustain));
+      if (typeof nf.tonality === 'number') rawTonality = Math.max(0.0, Math.min(1.0, nf.tonality));
+      if (typeof nf.attackSlope === 'number') rawAttackSlope = Math.max(0.0, Math.min(1.0, nf.attackSlope));
+      if (typeof nf.reverbTail === 'number') rawReverbTail = Math.max(0.0, Math.min(1.0, nf.reverbTail));
       rawPitch = typeof nf.pitch === 'number'
         ? Math.max(0.0, Math.min(1.0, nf.pitch))
         : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
@@ -1469,18 +1492,38 @@
         hasStereo = true;
       }
 
-      // Web Audio log spectral centroid (matches Android native pitch)
-      let wLog = 0, wE = 0;
+      // Web Audio log spectral centroid + tonality (1 - flatness) + positive spectral flux
+      let wLog = 0, wE = 0, geoLogSum = 0, arithSum = 0, flatCnt = 0, posFlux = 0;
       const pEnd = Math.min(maxBin, Math.floor(8000 / binHz));
+      const fStart = Math.max(2, Math.floor(120 / binHz));
+      const fEnd = Math.min(maxBin, Math.floor(5800 / binHz));
+      if (!audioMetrics.prevFftMags || audioMetrics.prevFftMags.length <= pEnd) {
+        audioMetrics.prevFftMags = new Float32Array(pEnd + 1);
+      }
+      const pm = audioMetrics.prevFftMags;
       for (let i = 1; i <= pEnd; i++) {
         const m = fftBuf[i] / 255;
         const e = m * m;
         wLog += Math.log(Math.max(40, i * binHz)) * e;
         wE += e;
+        const diff = m - pm[i];
+        if (diff > 0) posFlux += diff;
+        pm[i] = pm[i] * 0.55 + m * 0.45;
+        if (i >= fStart && i <= fEnd) {
+          const pwr = e + 1e-6;
+          geoLogSum += Math.log(pwr);
+          arithSum += pwr;
+          flatCnt++;
+        }
       }
       if (wE > 1e-5) {
         rawPitch = Math.max(0, Math.min(1, (wLog / wE - Math.log(80)) / (Math.log(5400) - Math.log(80))));
       }
+      if (flatCnt > 4 && arithSum > 1e-4) {
+        const flatness = Math.max(0, Math.min(1, Math.exp(geoLogSum / flatCnt) / (arithSum / flatCnt)));
+        rawTonality = 1.0 - flatness;
+      }
+      rawAttackSlope = Math.max(0, Math.min(1, posFlux / Math.max(6.0, pEnd * 0.065)));
       hasSignal = true;
     }
 
@@ -1746,7 +1789,32 @@
       : 0.0;
     audioMetrics.expand += (expTarget - audioMetrics.expand) * Math.min(1.0, dt * (expTarget > audioMetrics.expand ? 5.2 : 1.6));
 
-    // Stage Lighting Dynamics (intimate dimness on verses -> radiant bloom on choruses/drops)
+    // Phase 3.14: Psychoacoustic Tonality, Attack Slope, Reverb Tail & Silk Drift (Piano / Bon Iver space)
+    const tonTarget = hasSignal ? (rawTonality >= 0 ? rawTonality : Math.max(0.15, Math.min(0.95, 0.72 - audioMetrics.drumHit * 0.45 - nTreble * 0.18 + audioMetrics.sustain * 0.22))) : 0.50;
+    audioMetrics.tonality += (tonTarget - audioMetrics.tonality) * Math.min(1.0, dt * 3.5);
+
+    const atkTarget = hasSignal ? (rawAttackSlope >= 0 ? rawAttackSlope : Math.min(1.0, mtStrike * 0.65 + rawOnset * 0.45)) : 0.0;
+    audioMetrics.attackSlope += (atkTarget - audioMetrics.attackSlope) * Math.min(1.0, dt * (atkTarget > audioMetrics.attackSlope ? 12.0 : 4.2));
+
+    if (rawReverbTail >= 0) {
+      audioMetrics.reverbTail += (rawReverbTail - audioMetrics.reverbTail) * Math.min(1.0, dt * (rawReverbTail > audioMetrics.reverbTail ? 3.2 : 1.4));
+    } else {
+      const isGentleTail = hasSignal && rawEnergy > 0.04 && rawEnergy <= audioMetrics.prevEnergy * 1.03 && audioMetrics.tonality > 0.44 && rawOnset < 0.26;
+      const revTarget = (isGentleTail || (audioMetrics.sustain > 0.28 && audioMetrics.tonality > 0.48)) ? Math.min(1.0, audioMetrics.tonality * 0.95) : 0.0;
+      audioMetrics.reverbTail += (revTarget - audioMetrics.reverbTail) * Math.min(1.0, dt * (revTarget > audioMetrics.reverbTail ? 1.8 : 0.75));
+    }
+    audioMetrics.prevEnergy = audioMetrics.prevEnergy * 0.75 + rawEnergy * 0.25;
+
+    const silkRaw = hasSignal
+      ? Math.max(0.0, Math.min(1.0,
+          (audioMetrics.tonality * 0.72 + audioMetrics.reverbTail * 0.52 + audioMetrics.sustain * 0.30) *
+          (1.0 - audioMetrics.turbulence * 0.78) *
+          (0.28 + audioMetrics.quietGate * 0.72)
+        ))
+      : 0.24;
+    audioMetrics.silk += (silkRaw - audioMetrics.silk) * Math.min(1.0, dt * (silkRaw > audioMetrics.silk ? 2.2 : 2.8));
+
+    // Stage Lighting Dynamics (intimate dimness on verses -> radiant bloom on choruses/drops; calm in Silk/Velvet)
     const lightTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.quietGate * 0.30 + audioMetrics.climax * 0.58 + audioMetrics.releaseBurst * 0.48 + audioMetrics.laminar * 0.22))
       : 0.0;
@@ -2273,6 +2341,9 @@
     uniform float uDrumPan;
     uniform float uDrumHit;
     uniform float uStageLight;
+    uniform float uTreble;
+    uniform float uSilk;
+    uniform float uAttackSlope;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -2314,24 +2385,42 @@
         vec3 cPlat = vec3(0.98, 0.96, 0.92);
         mineral = mix(cChar, cSilv, smoothstep(0.08, 0.74, luma * 0.90 + sss * 0.25 + bandA * 0.12));
         mineral = mix(mineral, cPlat, clamp(glint * 0.95 + edge * 0.12, 0.0, 1.0));
-      } else {
+      } else if (uPreset < 3.5) {
         // CHROMA VIVID: High-contrast OLED-black-anchored primary colors + primary-tinted specular halo
         float srcL = max(0.0008, getLuma(rgb));
         float maxC = max(rgb.r, max(rgb.g, rgb.b));
         float minC = min(rgb.r, min(rgb.g, rgb.b));
         float sat = (maxC - minC) / max(maxC, 0.001);
         vec3 chromaDiff = rgb - vec3(srcL);
-        // S-curve deepens shadows toward pure OLED black while stretching vivid mid/highs
         float deepL = pow(clamp(luma, 0.0, 1.0), 1.32);
         float contrastL = smoothstep(0.04, 0.90, deepL) * 0.94 + deepL * 0.14;
         float vibBoost = mix(2.10, 1.48, smoothstep(0.24, 0.92, sat)) + uBass * 0.20 + uOnset * 0.24;
         vec3 vivid = max(vec3(0.0), vec3(contrastL) + chromaDiff * vibBoost * (0.76 + contrastL * 0.58));
-        // Soft-knee highlight roll-off preserves bright face/fabric detail while keeping OLED blacks & saturated primaries punchy
         vec3 knee = max(vivid - vec3(0.74), vec3(0.0));
         vivid = min(vivid, vec3(0.74)) + knee / (vec3(1.0) + knee * 1.15);
         vec3 pureHue = mix(vec3(1.0), clamp(rgb / max(maxC, 0.001), 0.0, 1.0), smoothstep(0.05, 0.30, sat));
         vec3 specHalo = mix(pureHue * 1.12, vec3(1.0), 0.26);
         return clamp(vivid + specHalo * (glint * 0.48 + edge * 0.12), 0.0, 1.12);
+      } else if (uPreset < 4.5) {
+        // CHROMA SILK: Delicate original artwork hues with filmic highlight roll-off & pearlescent softness
+        float srcL = max(0.0008, getLuma(rgb));
+        vec3 chromaDiff = rgb - vec3(srcL);
+        float softL = pow(clamp(luma, 0.0, 1.0), 1.08);
+        vec3 silkCol = max(vec3(0.0), vec3(softL) + chromaDiff * 1.06);
+        // Filmic soft shoulder prevents white/yellow glare while keeping fine illustration gradations intact
+        silkCol = silkCol / (vec3(1.0) + silkCol * 0.42) * 1.18;
+        vec3 pearl = mix(silkCol * 1.15, vec3(0.98, 0.95, 0.91), 0.35);
+        return clamp(silkCol + pearl * (glint * 0.22 + edge * 0.06), 0.0, 0.92);
+      } else {
+        // CHROMA VELVET: Eye-friendly warm low-blue-light night palette (softened contrast, capped luminance)
+        float srcL = max(0.0008, getLuma(rgb));
+        vec3 chromaDiff = rgb - vec3(srcL);
+        float calmL = pow(clamp(luma, 0.0, 1.0), 1.16) * 0.78;
+        vec3 velvet = max(vec3(0.0), vec3(calmL) + chromaDiff * 0.76);
+        // Gentle warm eye-care white-balance (reduces harsh blue spikes at night)
+        velvet *= vec3(1.04, 0.96, 0.84);
+        velvet = velvet / (vec3(1.0) + velvet * 0.55) * 1.08;
+        return clamp(velvet + vec3(0.94, 0.86, 0.76) * (glint * 0.12 + edge * 0.04), 0.0, 0.76);
       }
 
       // Preserve ~28% of original specimen hue nuance inside the gem body so photos feel alive
@@ -2387,10 +2476,19 @@
       float wmMask = 1.0 - smoothstep(0.70, 0.78, uvP.x) * smoothstep(0.84, 0.90, uvP.y) * (1.0 - smoothstep(0.04, 0.16, sat));
       float bgMask = mix(1.0, bokehCut * wmMask, uCutBg);
 
-      // Soft rounded-square (superellipse) fade dissolves edges naturally without circular spotlight artifact
-      vec2 q = abs((uvP - 0.5) * 2.0) - vec2(0.84);
+      // Phase 3.14: Living Acoustic Membrane Contour (wave-modulated boundary reacting to pitch, intensity & silk breath)
+      vec2 uvC = (uvP - 0.5) * 2.0;
+      float theta = atan(uvC.y, uvC.x);
+      float waveBreath = sin(theta * 2.0 + uTime * 0.65) * (0.014 + uSilk * 0.022);
+      float waveBass = sin(theta * 3.0 - uTime * 1.45) * (uBass * 0.042 + uClimax * 0.018);
+      float waveMid = sin(theta * 5.0 + uTime * 2.35 + uPitch * 4.2) * (uVocal * 0.028 + uMid * 0.020);
+      float hiLobes = 9.0 + floor(uPitch * 5.0);
+      float waveHigh = sin(theta * hiLobes - uTime * 5.8) * (uTreble * 0.018 + uAttackSlope * 0.022 + uOnset * 0.016);
+      float contourWave = waveBreath + waveBass + waveMid + waveHigh;
+      vec2 q = abs(uvC) - vec2(0.80 + contourWave);
       float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-      float softFrameFade = 1.0 - smoothstep(0.02, 0.16, boxDist);
+      float edgeFeather = mix(0.16, 0.34, clamp(uClimax * 0.62 + uSilk * 0.44 + uOnset * 0.34, 0.0, 1.0));
+      float softFrameFade = 1.0 - smoothstep(0.01, edgeFeather, boxDist);
 
       float diag = dot(p, vec2(0.58, 0.81)) * 0.22 + 0.22;
       float transMask = uTransition > 0.99 ? 1.0 : smoothstep(0.38 + diag, 0.82 + diag, uTransition);
@@ -2432,8 +2530,11 @@
       float darkMask = smoothstep(0.05, 0.16, luma);
       float bgDist = length(texC.rgb - uBgColor);
       float bgMask = mix(1.0, smoothstep(uBgTol * 0.72, uBgTol * 1.45, bgDist + sat * 0.85), uCutBg);
-      vec2 q = abs((uv - 0.5) * 2.0) - vec2(0.84);
-      float softFrameFade = 1.0 - smoothstep(0.02, 0.16, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
+      vec2 uvRC = (uv - 0.5) * 2.0;
+      float rTheta = atan(uvRC.y, uvRC.x);
+      float rWave = sin(rTheta * 3.0 - uTime * 1.45) * (uBass * 0.036) + sin(rTheta * 2.0 + uTime * 0.65) * (0.012 + uSilk * 0.018);
+      vec2 q = abs(uvRC) - vec2(0.80 + rWave);
+      float softFrameFade = 1.0 - smoothstep(0.01, 0.22, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
 
       vec3 graded = gradeGem(texC.rgb, luma, p, 0.0, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
       float lowPitchBoost = 1.0 + max(0.0, 0.55 - uPitch) * 0.55;
@@ -2450,23 +2551,28 @@
       float scaleKick = uMotion < 0.5
         ? (uBass * 0.036 + uDyn * 0.024)
         : (uMotion < 1.5 ? (uBass * 0.022 + uMid * 0.016) : (uBass * 0.006 + uOnset * 0.008));
-      float scale = (1.65 / (2.35 / max(0.60, uZoom))) * (1.0 + scaleKick);
+      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleKick);
       vec2 p = world / scale;
-      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.088 + uBass * (uMotion > 1.5 ? 0.008 : 0.024) + uClimax * 0.018);
+      // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
+      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.072 + uBass * (uMotion > 1.5 ? 0.006 : 0.018) + uClimax * 0.014);
+      vec2 specimenPan = vec2(-uRot.y * 0.14, uRot.x * 0.08);
 
       float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
       float baseY = -spanY + 0.08;
 
-      vec4 mainCol = evalSpecimen(p - vec2(0.0, 0.08), tiltShift, 0.0);
+      vec4 mainCol = evalSpecimen(p - vec2(0.0, 0.08) + specimenPan, tiltShift, 0.0);
 
       vec4 reflCol = vec4(0.0);
       if (p.y < baseY && p.y > baseY - 0.62) {
         float dist = baseY - p.y;
         float drumDist = abs(p.x - uDrumPan * 0.72);
         float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0018 * (1.0 + uBass * 1.1) + drumRipple;
-        vec2 rp = vec2(p.x + ripple, baseY + dist * 1.12 - 0.08);
-        reflCol = evalReflection(rp, tiltShift) * exp(-dist * 4.4);
+        float silkRipple = sin(dist * 42.0 - uTime * 0.85) * 0.0016 * uSilk;
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0016 * (1.0 + uBass * 1.0) + drumRipple + silkRipple;
+        // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
+        float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
+        vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
+        reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * exp(-dist * 4.4);
       }
 
       // Subtle obsidian horizon sheen (clean during quiet sections; brief floor pulse only on heavy drops)
@@ -2474,17 +2580,18 @@
       float horizon = exp(-abs(p.y - baseY) * 165.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.10 + uBass * 0.05 + drumSpot * 0.24);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
 
-      // Stage Lighting Dynamics: intimate moody specimen in quiet verses -> radiant bloom on choruses/drops
-      float stageGain = mix(0.84, 1.18, uStageLight);
+      // Stage Lighting Dynamics (gentle eye-friendly ceiling in SILK/VELVET)
+      float eyeCare = uPreset >= 4.5 ? 0.52 : (uPreset >= 3.5 ? 0.78 : 1.0);
+      float stageGain = mix(0.86, 0.86 + 0.32 * eyeCare, uStageLight);
       mainCol.rgb *= stageGain;
-      reflCol.rgb *= mix(0.76, 1.16, uStageLight);
+      reflCol.rgb *= mix(0.76, 0.76 + 0.40 * eyeCare, uStageLight);
 
       // Deep backlight aura: near-invisible in quiet void, blooms wide behind specimen on drops & choruses
       vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
       float vocalBreath = uVocal * uSustain;
       float auraRad = length(p - vec2(uDrumPan * 0.06, 0.06 + (uPitch - 0.48) * 0.12));
-      float auraStrength = uStageLight * (0.14 + uClimax * 0.26) + vocalBreath * 0.08;
-      float auraGlow = exp(-auraRad * mix(1.85, 1.22, uStageLight)) * smoothstep(2.10, 0.20, auraRad) * auraStrength;
+      float auraStrength = (uStageLight * (0.14 + uClimax * 0.24) + vocalBreath * 0.08 + uSilk * 0.14) * (uPreset >= 4.5 ? 0.65 : 1.0);
+      float auraGlow = exp(-auraRad * mix(1.85, 1.12, max(uStageLight, uSilk * 0.75))) * smoothstep(2.20, 0.18, auraRad) * auraStrength;
       vec3 backAura = auraHue * auraGlow * (1.0 - mainCol.a * 0.85);
 
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
@@ -2542,6 +2649,9 @@
     uniform float uExpand;
     uniform float uBreakFreeze;
     uniform float uStageLight;
+    uniform float uSilk;
+    uniform float uReverbTail;
+    uniform float uAttackSlope;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2569,16 +2679,24 @@
         vec3 cSilv = vec3(0.76, 0.75, 0.72);
         vec3 cPlat = vec3(0.99, 0.97, 0.93);
         return mix(cSilv, cPlat, clamp(glint * 0.92 + edge * 0.28, 0.0, 1.0));
-      } else {
-        // CHROMA VIVID: Pure, deeply saturated artwork hues (suppresses white washout so fluid glows with true cover colors)
+      } else if (uPreset < 3.5) {
+        // CHROMA VIVID: Pure, deeply saturated artwork hues
         float maxC = max(srcRgb.r, max(srcRgb.g, srcRgb.b));
         float minC = min(srcRgb.r, min(srcRgb.g, srcRgb.b));
         float sat = (maxC - minC) / max(maxC, 0.001);
         vec3 normHue = clamp(srcRgb / max(maxC, 0.001), 0.0, 1.0);
-        // Push saturation cleanly; keep genuinely bright neutrals warm-tinted rather than flat chalky white
         vec3 chromaHue = mix(srcRgb * 1.18, pow(normHue, vec3(0.86)) * (1.16 + uClimax * 0.22 + uTurbulence * 0.18), smoothstep(0.03, 0.24, sat));
         vec3 glowCol = mix(srcRgb * 1.28, chromaHue, 0.84);
         return mix(glowCol, vec3(1.0), clamp(glint * 0.16, 0.0, 0.22));
+      } else if (uPreset < 4.5) {
+        // CHROMA SILK: Delicate translucent original hues with soft pearlescent luminance
+        vec3 softCol = srcRgb / (vec3(1.0) + srcRgb * 0.35) * 1.16;
+        return mix(softCol, vec3(0.98, 0.94, 0.89), clamp(glint * 0.14 + uSilk * 0.08, 0.0, 0.24));
+      } else {
+        // CHROMA VELVET: Warm low-blue-light eye-friendly original hues
+        float srcL = dot(srcRgb, vec3(0.299, 0.587, 0.114));
+        vec3 muted = mix(vec3(srcL), srcRgb, 0.72) * vec3(1.04, 0.95, 0.82);
+        return clamp(muted * 0.82 + vec3(0.92, 0.84, 0.74) * clamp(glint * 0.08, 0.0, 0.12), 0.0, 0.78);
       }
     }
 
@@ -2677,15 +2795,26 @@
         vec2 radialOut = normalize(pos.xy + vec2(cos(seed * 37.0), sin(seed * 37.0)) * 0.10);
         turbDisp.xy += radialOut * (uExpand * 0.68 + uDrumHit * uClimax * 0.32) * pow(life, 0.70);
 
-        pos = restPos + lamDisp + turbDisp * max(uTurbulence, uExpand * 0.65);
+        // 4) SILK DRIFT STATE (Bon Iver / Solo Piano: translucent slow silk veil + gentle upward warmth motes + water-drop attack ripple)
+        float silkLife = fract(h2 + uTime * (0.048 + h1 * 0.052) * (0.65 + uReverbTail * 0.65));
+        float silkWaveX = sin(pos.y * 2.2 + uTime * 0.52 + h1 * 6.283) * (0.14 + uReverbTail * 0.18);
+        float silkLiftY = pow(silkLife, 0.90) * (0.28 + uReverbTail * 0.34) + cos(pos.x * 1.9 - uTime * 0.44 + h3 * 6.283) * 0.07;
+        float silkDepthZ = sin(silkLife * 3.14159) * (0.18 + uReverbTail * 0.16) * (h4 - 0.38);
+        float pianoRipple = sin(length(pos.xy) * 7.5 - uTime * 3.2) * uAttackSlope * 0.045 * exp(-length(pos.xy) * 0.9);
+        vec2 silkRad = normalize(pos.xy + vec2(0.001, 0.001));
+        vec3 silkDisp = vec3(silkWaveX + silkRad.x * pianoRipple, silkLiftY + silkRad.y * pianoRipple, silkDepthZ);
 
-        // Keep obsidian mirror floor cleanly unobstructed (only fleeting haze during peak liberation)
+        pos = restPos + lamDisp + silkDisp * uSilk * (1.0 - uTurbulence * 0.65) + turbDisp * max(uTurbulence, uExpand * 0.65);
+
+        // Keep obsidian mirror floor cleanly unobstructed
         float mirrorClean = smoothstep(-0.84, -0.48, pos.y);
         float advEnv = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.50, 1.0, life));
-        float lifeMask = mix(0.45, advEnv * 1.42, smoothstep(0.04, 0.36, fluidAct));
+        float silkEnv = smoothstep(0.0, 0.22, silkLife) * (1.0 - smoothstep(0.58, 1.0, silkLife));
+        float activeBlend = max(smoothstep(0.04, 0.36, fluidAct), uSilk * 0.72);
+        float lifeMask = mix(0.45, mix(advEnv * 1.42, silkEnv * 1.05, uSilk * (1.0 - uTurbulence)), activeBlend);
         float contourPref = smoothstep(0.05, 0.48, edge + colData.a * 0.42);
-        // Dramatic Stage Lighting Contrast: whisper-quiet 0.10 in silence -> radiant 1.42 in full-band chorus
-        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.78 + uExpand * 0.52 + uLaminar * 0.35, 0.0, 1.0));
+        // Dramatic Stage Lighting Contrast (plus soft enveloping presence during Silk Drift)
+        float dynVis = mix(0.10, 1.42, clamp(uStageLight * 0.78 + uExpand * 0.52 + uLaminar * 0.35 + uSilk * 0.34, 0.0, 1.0));
         float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.2 + h2 * 5.4) + seed * 61.0), 3.0);
         layerSparkAdd = twinkle * step(0.83, h4) * (uTurbulence * 1.05 + uExpand * 0.55 + uHighSpark * 0.75) * smoothstep(0.32, 0.85, length(pos.xy));
         flowAlphaMul = clamp(mirrorClean * lifeMask * (0.26 + contourPref * 0.74) * dynVis, 0.0, 1.38);
@@ -2724,15 +2853,20 @@
       // Sculptural 3D depth expands dramatically during turbulent climaxes
       pos.z *= (1.36 + uTurbulence * 0.42 + uClimax * 0.28);
 
-      float cx = cos(uRot.x), sx = sin(uRot.x);
-      float cy = cos(uRot.y), sy = sin(uRot.y);
+      // Phase 3.14: Multi-layer volumetric parallax (prevents stiff flat-cardboard rotation)
+      float rotScale = isSpatial > 0.5 ? 1.12 : 0.58;
+      vec2 effRot = uRot * rotScale;
+      float cx = cos(effRot.x), sx = sin(effRot.x);
+      float cy = cos(effRot.y), sy = sin(effRot.y);
       vec3 pY = vec3(pos.x * cy + pos.z * sy, pos.y, -pos.x * sy + pos.z * cy);
       vec3 pRot = vec3(pY.x, pY.y * cx - pY.z * sx, pY.y * sx + pY.z * cx);
+      pRot.x -= uRot.y * (0.09 + pos.z * 0.24);
+      pRot.y += uRot.x * (0.05 + pos.z * 0.14);
 
       vec3 nY = vec3(aNormal.x * cy + aNormal.z * sy, aNormal.y, -aNormal.x * sy + aNormal.z * cy);
       vec3 nRot = normalize(vec3(nY.x, nY.y * cx - nY.z * sx, nY.y * sx + nY.z * cx));
 
-      float camDist = 2.35 / max(0.65, uZoom);
+      float camDist = 2.35 / max(0.45, uZoom);
       float invZ = 1.65 / max(0.45, camDist - pRot.z);
 
       vec2 proj = pRot.xy * invZ;
@@ -2746,7 +2880,9 @@
       float glint = clamp(spec * 1.45 + onsetWave * (layer > 1.5 ? 1.45 : 0.45), 0.0, 1.0);
       vGlint = glint;
 
-      float isChroma = uPreset >= 2.5 ? 1.0 : 0.0;
+      float isChroma = (uPreset >= 2.5 && uPreset < 3.5) ? 1.0 : 0.0;
+      float isSoftPalette = uPreset >= 3.5 ? 1.0 : 0.0;
+      float isVelvet = uPreset >= 4.5 ? 1.0 : 0.0;
       vChroma = isChroma;
       float isFlash = (layer > 1.5 && layer < 2.5) ? 1.0 : 0.0;
 
@@ -2773,8 +2909,10 @@
       float sparkAlphaAdd = vSpark * (0.46 + isChroma * 0.24);
       float pitchLumBias = clamp(1.0 + (uPitch - 0.48) * pos.y * 0.62, 0.72, 1.32);
       float vocalSoftBloom = 1.0 + vocalBreath * 0.24;
-      float flowBoost = (isSpatial > 0.5 ? (1.42 + uSustain * 0.32) : vocalSoftBloom) * pitchLumBias;
-      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
+      float softAlphaScale = isVelvet > 0.5 ? 0.58 : (isSoftPalette > 0.5 ? 0.78 : 1.0);
+      float flowBoost = (isSpatial > 0.5 ? (1.42 + uSustain * 0.32) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
+      float alphaCap = isVelvet > 0.5 ? 0.68 : (isSoftPalette > 0.5 ? 0.82 : mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
+      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
       vLayer = layer;
       vSeed = seed;
     }
@@ -2904,7 +3042,10 @@
       uSustain: gl.getUniformLocation(reliefProg, 'uSustain'),
       uDrumPan: gl.getUniformLocation(reliefProg, 'uDrumPan'),
       uDrumHit: gl.getUniformLocation(reliefProg, 'uDrumHit'),
-      uStageLight: gl.getUniformLocation(reliefProg, 'uStageLight')
+      uStageLight: gl.getUniformLocation(reliefProg, 'uStageLight'),
+      uTreble: gl.getUniformLocation(reliefProg, 'uTreble'),
+      uSilk: gl.getUniformLocation(reliefProg, 'uSilk'),
+      uAttackSlope: gl.getUniformLocation(reliefProg, 'uAttackSlope')
     };
 
     pLocs = {
@@ -2949,7 +3090,10 @@
       uClimax: gl.getUniformLocation(pointProg, 'uClimax'),
       uExpand: gl.getUniformLocation(pointProg, 'uExpand'),
       uBreakFreeze: gl.getUniformLocation(pointProg, 'uBreakFreeze'),
-      uStageLight: gl.getUniformLocation(pointProg, 'uStageLight')
+      uStageLight: gl.getUniformLocation(pointProg, 'uStageLight'),
+      uSilk: gl.getUniformLocation(pointProg, 'uSilk'),
+      uReverbTail: gl.getUniformLocation(pointProg, 'uReverbTail'),
+      uAttackSlope: gl.getUniformLocation(pointProg, 'uAttackSlope')
     };
 
     quadVbo = gl.createBuffer();
@@ -3037,8 +3181,14 @@
     updateAudioMetrics(dt);
 
     if (!state.isDraggingCanvas) {
-      state.targetRotX *= Math.pow(0.28, dt);
-      state.targetRotY *= Math.pow(0.28, dt);
+      // Smooth fluid inertia glide before settling back to center
+      const maxSoft = 20 * (Math.PI / 180);
+      state.targetRotX = Math.max(-maxSoft, Math.min(maxSoft, state.targetRotX + state.rotVelX * dt));
+      state.targetRotY = Math.max(-maxSoft, Math.min(maxSoft, state.targetRotY + state.rotVelY * dt));
+      state.rotVelX *= Math.exp(-5.5 * dt);
+      state.rotVelY *= Math.exp(-5.5 * dt);
+      state.targetRotX *= Math.pow(0.32, dt);
+      state.targetRotY *= Math.pow(0.32, dt);
     }
     // Autonomous Cinematic Micro-Drift (±2.5°-3.8° gentle 3D breathing + subtle Pitch Elevation tilt)
     const driftAmp = (state.motionMode === 2 ? 0.022 : 0.052) * (0.65 + audioMetrics.climax * 0.65 + audioMetrics.mid * 0.25);
@@ -3087,6 +3237,9 @@
     gl.uniform1f(rLocs.uDrumPan, audioMetrics.drumPan);
     gl.uniform1f(rLocs.uDrumHit, audioMetrics.drumHit);
     gl.uniform1f(rLocs.uStageLight, audioMetrics.stageLight);
+    gl.uniform1f(rLocs.uTreble, audioMetrics.treble);
+    gl.uniform1f(rLocs.uSilk, audioMetrics.silk);
+    gl.uniform1f(rLocs.uAttackSlope, audioMetrics.attackSlope);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -3136,6 +3289,9 @@
       gl.uniform1f(pLocs.uExpand, audioMetrics.expand);
       gl.uniform1f(pLocs.uBreakFreeze, audioMetrics.breakFreeze);
       gl.uniform1f(pLocs.uStageLight, audioMetrics.stageLight);
+      gl.uniform1f(pLocs.uSilk, audioMetrics.silk);
+      gl.uniform1f(pLocs.uReverbTail, audioMetrics.reverbTail);
+      gl.uniform1f(pLocs.uAttackSlope, audioMetrics.attackSlope);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -3149,12 +3305,15 @@
    * ========================================================================= */
   function applyChromaAccentVars() {
     const s = document.body.style;
-    if (state.preset === 3 && state.auraColor) {
-      // Lift artwork dominant hue for crisp dark-glass legibility
+    if (state.preset >= 3 && state.auraColor) {
+      // Adapt Liquid Glass UI accent from artwork hue (vivid for CHROMA, soft for SILK, warm muted for VELVET)
       const [ar, ag, ab] = state.auraColor;
-      const r = Math.round(Math.min(255, (ar * 0.85 + 0.15) * 255));
-      const g = Math.round(Math.min(255, (ag * 0.85 + 0.15) * 255));
-      const b = Math.round(Math.min(255, (ab * 0.85 + 0.15) * 255));
+      const soft = state.preset === 4 ? 0.72 : (state.preset === 5 ? 0.52 : 0.85);
+      const lift = state.preset === 4 ? 0.24 : (state.preset === 5 ? 0.22 : 0.15);
+      const warmB = state.preset === 5 ? 0.84 : 1.0;
+      const r = Math.round(Math.min(255, (ar * soft + lift) * 255));
+      const g = Math.round(Math.min(255, (ag * soft + lift) * 255));
+      const b = Math.round(Math.min(255, (ab * soft + lift) * 255 * warmB));
       const br = Math.round(r * 0.28 + 255 * 0.72);
       const bg = Math.round(g * 0.28 + 255 * 0.72);
       const bb = Math.round(b * 0.28 + 255 * 0.72);
@@ -3210,9 +3369,12 @@
     modeVals.lum.textContent = state.lum.toFixed(2);
     modeVals.den.textContent = state.den.toFixed(2);
     modeVals.sen.textContent = state.sen.toFixed(2);
-    ['lum', 'den', 'sen'].forEach((m) => modeBtns[m].classList.toggle('is-active', state.activeMode === m));
+    modeVals.zom.textContent = state.targetZoom.toFixed(2) + 'x';
+    ['lum', 'den', 'sen', 'zom'].forEach((m) => modeBtns[m].classList.toggle('is-active', state.activeMode === m));
 
-    const v = state[state.activeMode];
+    const v = state.activeMode === 'zom'
+      ? Math.max(0.0, Math.min(1.0, (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45))))
+      : state[state.activeMode];
     dialKnob.style.transform = 'rotate(' + (-135 + v * 270).toFixed(1) + 'deg)';
     dialArcVal.setAttribute('stroke-dashoffset', (ARC_LEN * (1.0 - v)).toFixed(2));
     dialRing.setAttribute('aria-valuenow', v.toFixed(2));
@@ -3239,7 +3401,10 @@
     dialHasAngle = Math.hypot(dx, dy) >= 5;
     if (dialHasAngle) dialLastAngle = Math.atan2(dy, dx);
     state.isDraggingDial = true;
-    lastDetent = Math.round(state[state.activeMode] * 25);
+    const initNorm = state.activeMode === 'zom'
+      ? (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45))
+      : state[state.activeMode];
+    lastDetent = Math.round(initNorm * 25);
     dialRing.setPointerCapture(e.pointerId);
   });
 
@@ -3254,10 +3419,18 @@
     if (delta > Math.PI) delta -= Math.PI * 2;
     else if (delta < -Math.PI) delta += Math.PI * 2;
     dialLastAngle = ang;
-    const nextVal = Math.max(0.05, Math.min(1.0, state[state.activeMode] + delta / (Math.PI * 1.5)));
-    state[state.activeMode] = nextVal;
-    const detent = Math.round(nextVal * 25);
-    if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
+    if (state.activeMode === 'zom') {
+      const curNorm = (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45));
+      const nextNorm = Math.max(0.0, Math.min(1.0, curNorm + delta / (Math.PI * 1.45)));
+      state.targetZoom = Math.exp(Math.log(0.45) + nextNorm * (Math.log(3.20) - Math.log(0.45)));
+      const detent = Math.round(nextNorm * 28);
+      if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
+    } else {
+      const nextVal = Math.max(0.05, Math.min(1.0, state[state.activeMode] + delta / (Math.PI * 1.5)));
+      state[state.activeMode] = nextVal;
+      const detent = Math.round(nextVal * 25);
+      if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
+    }
     syncUIState();
   });
 
@@ -3272,26 +3445,61 @@
   dialRing.addEventListener('pointercancel', endDialDrag);
 
   /* =========================================================================
-   * 9. Canvas Gestures (Isolated 2-Finger Pinch + One-Hand Double-Tap-Drag Zoom)
+   * 9. Canvas Gestures (Native Touch 2-Finger Pinch + One-Hand Zoom + Mouse)
    * ========================================================================= */
-  const MIN_ZOOM = 0.60, MAX_ZOOM = 2.80;
-  const pointers = new Map();
+  const MIN_ZOOM = 0.45, MAX_ZOOM = 3.20;
   let tapStartX = 0, tapStartY = 0, tapStartTime = 0, tapMoved = false;
+  let lastTouchX = 0, lastTouchY = 0;
   let lastTapTime = 0, lastTapX = 0, lastTapY = 0, singleTapTimer = null;
-  let pinchStartDist = 0, pinchStartZoom = 1.0, pinchSessionActive = false;
+  let prevPinchDist = 0, pinchSessionActive = false;
   let oneHandZoomArmed = false, oneHandZoomDragging = false, oneHandStartY = 0, oneHandStartZoom = 1.0;
+  let touchActive = false, mouseDown = false, mousePrevX = 0, mousePrevY = 0;
 
-  canvas.addEventListener('pointerdown', (e) => {
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    canvas.setPointerCapture(e.pointerId);
-    if (pointers.size === 1) {
+  function applyZoomValue(z, showHud) {
+    state.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+    if (modeVals.zom) modeVals.zom.textContent = state.targetZoom.toFixed(2) + 'x';
+    if (state.activeMode === 'zom') syncUIState();
+    if (showHud) showToast('Zoom · ' + state.targetZoom.toFixed(2) + 'x');
+  }
+
+  function applyCanvasDrag(dx, dy) {
+    const maxRad = 18 * (Math.PI / 180);
+    const rawY = state.targetRotY + dx * 0.0036;
+    const rawX = state.targetRotX + dy * 0.0036;
+    state.targetRotY = Math.tanh(rawY / maxRad) * maxRad;
+    state.targetRotX = Math.tanh(rawX / maxRad) * maxRad;
+    state.rotVelY = Math.max(-1.6, Math.min(1.6, dx * 0.055));
+    state.rotVelX = Math.max(-1.6, Math.min(1.6, dy * 0.055));
+  }
+
+  function touchDist(t0, t1) {
+    return Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+  }
+
+  // Native Touch Events: 100% ground-truth multi-finger tracking on Android WebView (zero stuck pointer IDs)
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    touchActive = true;
+    const n = e.touches.length;
+    if (n >= 2) {
+      if (singleTapTimer) { clearTimeout(singleTapTimer); singleTapTimer = null; }
+      pinchSessionActive = true;
+      oneHandZoomArmed = false;
+      oneHandZoomDragging = false;
+      state.isDraggingCanvas = false;
+      tapMoved = true;
+      prevPinchDist = touchDist(e.touches[0], e.touches[1]);
+      return;
+    }
+    if (n === 1) {
+      const t = e.touches[0];
       const now = performance.now();
-      const isSecondTap = (now - lastTapTime < 320) && (Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 42);
+      const isSecondTap = (now - lastTapTime < 380) && (Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 64);
       if (isSecondTap) {
         if (singleTapTimer) { clearTimeout(singleTapTimer); singleTapTimer = null; }
         oneHandZoomArmed = true;
         oneHandZoomDragging = false;
-        oneHandStartY = e.clientY;
+        oneHandStartY = t.clientY;
         oneHandStartZoom = state.targetZoom;
         state.isDraggingCanvas = false;
       } else {
@@ -3299,104 +3507,146 @@
         oneHandZoomDragging = false;
         state.isDraggingCanvas = true;
       }
-      tapStartX = e.clientX; tapStartY = e.clientY;
+      tapStartX = t.clientX; tapStartY = t.clientY;
+      lastTouchX = t.clientX; lastTouchY = t.clientY;
       tapStartTime = now;
       tapMoved = false;
-    } else if (pointers.size >= 2) {
-      if (singleTapTimer) { clearTimeout(singleTapTimer); singleTapTimer = null; }
-      pinchSessionActive = true;
-      oneHandZoomArmed = false;
-      oneHandZoomDragging = false;
-      state.isDraggingCanvas = false;
-      tapMoved = true;
-      const pts = Array.from(pointers.values());
-      pinchStartDist = Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
-      pinchStartZoom = state.targetZoom;
     }
-  });
+  }, { passive: false });
 
-  canvas.addEventListener('pointermove', (e) => {
-    const prev = pointers.get(e.pointerId);
-    if (!prev) return;
-    const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
-    prev.x = e.clientX; prev.y = e.clientY;
-
-    if (pointers.size >= 2) {
-      const pts = Array.from(pointers.values());
-      const dist = Math.max(12, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
-      const ratio = Math.pow(dist / pinchStartDist, 1.25);
-      state.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, pinchStartZoom * ratio));
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const n = e.touches.length;
+    if (n >= 2) {
+      pinchSessionActive = true;
+      const dist = touchDist(e.touches[0], e.touches[1]);
+      if (prevPinchDist > 0) {
+        const ratio = Math.pow(dist / prevPinchDist, 1.35);
+        applyZoomValue(state.targetZoom * ratio, false);
+      }
+      prevPinchDist = dist;
       return;
     }
+    if (pinchSessionActive || n !== 1) return;
 
-    if (pinchSessionActive) return;
-
+    const t = e.touches[0];
     if (oneHandZoomArmed) {
-      const totalDy = e.clientY - oneHandStartY;
-      if (Math.abs(totalDy) >= 6) {
+      const totalDy = t.clientY - oneHandStartY;
+      if (!oneHandZoomDragging && Math.abs(totalDy) >= 6) {
         oneHandZoomDragging = true;
         tapMoved = true;
+        haptic(5);
       }
       if (oneHandZoomDragging) {
-        const nextZoom = oneHandStartZoom * Math.exp(totalDy * 0.0085);
-        state.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
+        applyZoomValue(oneHandStartZoom * Math.exp(totalDy * 0.011), false);
       }
       return;
     }
 
-    if (pointers.size === 1) {
-      if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 8) tapMoved = true;
-      if (tapMoved) {
-        const maxRad = 32 * (Math.PI / 180);
-        state.targetRotY = Math.max(-maxRad, Math.min(maxRad, state.targetRotY + dx * 0.0048));
-        state.targetRotX = Math.max(-maxRad, Math.min(maxRad, state.targetRotX + dy * 0.0048));
-      }
+    const dx = t.clientX - lastTouchX;
+    const dy = t.clientY - lastTouchY;
+    lastTouchX = t.clientX; lastTouchY = t.clientY;
+    if (Math.hypot(t.clientX - tapStartX, t.clientY - tapStartY) >= 8) tapMoved = true;
+    if (tapMoved) applyCanvasDrag(dx, dy);
+  }, { passive: false });
+
+  function endCanvasTouch(e) {
+    const n = e.touches.length;
+    if (n >= 2) {
+      prevPinchDist = touchDist(e.touches[0], e.touches[1]);
+      return;
     }
-  });
+    if (n === 1) {
+      // One finger lifted during pinch: keep pinchSessionActive so remaining finger won't jerk rotation
+      lastTouchX = e.touches[0].clientX;
+      lastTouchY = e.touches[0].clientY;
+      prevPinchDist = 0;
+      return;
+    }
+    // All fingers lifted
+    state.isDraggingCanvas = false;
+    const wasPinch = pinchSessionActive;
+    const wasOneHandDrag = oneHandZoomDragging;
+    const wasOneHandArmed = oneHandZoomArmed;
+    pinchSessionActive = false;
+    prevPinchDist = 0;
+    oneHandZoomArmed = false;
+    oneHandZoomDragging = false;
+    setTimeout(() => { touchActive = false; }, 320);
 
-  function endCanvasPointer(e) {
-    pointers.delete(e.pointerId);
-    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
-    if (pointers.size === 0) {
-      state.isDraggingCanvas = false;
-      const wasPinch = pinchSessionActive;
-      const wasOneHandDrag = oneHandZoomDragging;
-      const wasOneHandArmed = oneHandZoomArmed;
-      pinchSessionActive = false;
-      oneHandZoomArmed = false;
-      oneHandZoomDragging = false;
+    if (wasPinch || wasOneHandDrag) {
+      lastTapTime = 0;
+      savePrefsToIDB();
+      showToast('Zoom · ' + state.targetZoom.toFixed(2) + 'x');
+      return;
+    }
 
-      if (wasPinch || wasOneHandDrag) {
+    const dt = performance.now() - tapStartTime;
+    if (!tapMoved && dt < 280) {
+      if (wasOneHandArmed) {
+        state.targetRotX = 0; state.targetRotY = 0; state.rotVelX = 0; state.rotVelY = 0;
+        applyZoomValue(1.0, false);
+        savePrefsToIDB();
         lastTapTime = 0;
-        return;
-      }
-
-      const dt = performance.now() - tapStartTime;
-      if (!tapMoved && dt < 260) {
-        if (wasOneHandArmed) {
-          state.targetZoom = 1.0; state.targetRotX = 0; state.targetRotY = 0;
-          lastTapTime = 0;
-          haptic(6);
-          showToast('Reset View');
-        } else {
-          lastTapTime = performance.now();
-          lastTapX = e.clientX;
-          lastTapY = e.clientY;
-          if (singleTapTimer) clearTimeout(singleTapTimer);
-          singleTapTimer = setTimeout(() => {
-            singleTapTimer = null;
-            togglePlayerVisibility();
-          }, 220);
-        }
+        haptic(6);
+        showToast('Reset View · 1.00x');
+      } else {
+        lastTapTime = performance.now();
+        lastTapX = tapStartX;
+        lastTapY = tapStartY;
+        if (singleTapTimer) clearTimeout(singleTapTimer);
+        singleTapTimer = setTimeout(() => {
+          singleTapTimer = null;
+          togglePlayerVisibility();
+        }, 260);
       }
     }
   }
-  canvas.addEventListener('pointerup', endCanvasPointer);
-  canvas.addEventListener('pointercancel', endCanvasPointer);
+  canvas.addEventListener('touchend', endCanvasTouch, { passive: false });
+  canvas.addEventListener('touchcancel', endCanvasTouch, { passive: false });
+
+  // Desktop / Mouse fallback (ignored while touch events are active)
+  canvas.addEventListener('mousedown', (e) => {
+    if (touchActive || e.button !== 0) return;
+    mouseDown = true;
+    state.isDraggingCanvas = true;
+    mousePrevX = e.clientX; mousePrevY = e.clientY;
+    tapStartX = e.clientX; tapStartY = e.clientY;
+    tapStartTime = performance.now();
+    tapMoved = false;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!mouseDown) return;
+    const dx = e.clientX - mousePrevX, dy = e.clientY - mousePrevY;
+    mousePrevX = e.clientX; mousePrevY = e.clientY;
+    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 6) tapMoved = true;
+    if (tapMoved) applyCanvasDrag(dx, dy);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!mouseDown) return;
+    mouseDown = false;
+    state.isDraggingCanvas = false;
+    if (!tapMoved && (performance.now() - tapStartTime) < 260) {
+      const now = performance.now();
+      if (now - lastTapTime < 340) {
+        if (singleTapTimer) { clearTimeout(singleTapTimer); singleTapTimer = null; }
+        state.targetRotX = 0; state.targetRotY = 0;
+        applyZoomValue(1.0, false);
+        savePrefsToIDB();
+        lastTapTime = 0;
+        showToast('Reset View · 1.00x');
+      } else {
+        lastTapTime = now;
+        if (singleTapTimer) clearTimeout(singleTapTimer);
+        singleTapTimer = setTimeout(() => { singleTapTimer = null; togglePlayerVisibility(); }, 250);
+      }
+    }
+  });
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    state.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.targetZoom * Math.exp(-Math.sign(e.deltaY) * 0.11)));
+    applyZoomValue(state.targetZoom * Math.exp(-Math.sign(e.deltaY) * 0.12), false);
+    savePrefsToIDB();
   }, { passive: false });
 
   window.addEventListener('deviceorientation', (e) => {
@@ -3587,7 +3837,7 @@
         showToast('Linked · ' + sourceName);
       }
     },
-    setFft(bass, mid, treble, onset, pitch, vocal, sustain) {
+    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail) {
       state.nativeFftOverride = {
         bass: bass || 0,
         mid: mid || 0,
@@ -3595,7 +3845,10 @@
         onset: onset || 0,
         pitch: typeof pitch === 'number' ? pitch : undefined,
         vocal: typeof vocal === 'number' ? vocal : undefined,
-        sustain: typeof sustain === 'number' ? sustain : undefined
+        sustain: typeof sustain === 'number' ? sustain : undefined,
+        tonality: typeof tonality === 'number' ? tonality : undefined,
+        attackSlope: typeof attackSlope === 'number' ? attackSlope : undefined,
+        reverbTail: typeof reverbTail === 'number' ? reverbTail : undefined
       };
     },
     clearNativeFft() { state.nativeFftOverride = null; }
@@ -3713,8 +3966,17 @@
     });
   });
 
-  ['lum', 'den', 'sen'].forEach((m) => {
-    modeBtns[m].addEventListener('click', () => { haptic(6); state.activeMode = m; syncUIState(); });
+  ['lum', 'den', 'sen', 'zom'].forEach((m) => {
+    modeBtns[m].addEventListener('click', () => {
+      haptic(6);
+      if (m === 'zom' && state.activeMode === 'zom') {
+        state.targetZoom = 1.0;
+        savePrefsToIDB();
+        showToast('Zoom · 1.00x');
+      }
+      state.activeMode = m;
+      syncUIState();
+    });
   });
 
   playerAnchor.addEventListener('pointerdown', (e) => { e.stopPropagation(); scheduleUiAutoHide(); });
@@ -3775,6 +4037,9 @@
         if (typeof prefs.sen === 'number') state.sen = prefs.sen;
         if (typeof prefs.pinCustomSpecimen === 'boolean') state.pinCustomSpecimen = prefs.pinCustomSpecimen;
         if (typeof prefs.activeVaultId === 'string') state.activeVaultId = prefs.activeVaultId;
+        if (typeof prefs.zoom === 'number' && prefs.zoom >= 0.45 && prefs.zoom <= 3.20) {
+          state.targetZoom = prefs.zoom; state.zoom = prefs.zoom;
+        }
         syncUIState();
         if (!state.hasUserImage && TIERS[state.tierIdx] !== state.buildTargetCount) {
           startProgressiveProceduralCrystal(TIERS[state.tierIdx], 16000);

@@ -78,6 +78,9 @@ class MainActivity : AppCompatActivity() {
                 mediaPlaybackRequiresUserGesture = false
                 allowFileAccess = true
                 allowContentAccess = true
+                setSupportZoom(false)
+                builtInZoomControls = false
+                displayZoomControls = false
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             addJavascriptInterface(MeridianAndroidBridge(), "MeridianAndroid")
@@ -179,10 +182,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAudioVisualizer() {
         if (visualizerBridge == null) {
-            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain ->
+            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail ->
                 if (!pageReady) return@AudioVisualizerBridge
                 val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setFft(" +
-                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(bass, mid, treble, onset, pitch, vocal, sustain)
+                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(
+                        bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail
+                    )
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) webView.evaluateJavascript(js, null)
                 }

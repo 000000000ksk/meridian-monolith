@@ -2,6 +2,7 @@ package com.meridian.monolith
 
 import android.media.audiofx.Visualizer
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
@@ -15,7 +16,10 @@ class AudioVisualizerBridge(
         onset: Float,
         pitch: Float,
         vocal: Float,
-        sustain: Float
+        sustain: Float,
+        tonality: Float,
+        attackSlope: Float,
+        reverbTail: Float
     ) -> Unit
 ) {
     private var visualizer: Visualizer? = null
@@ -27,6 +31,9 @@ class AudioVisualizerBridge(
     private var snareAvg = 0.10f
     private var prevVocal = 0.0f
     private var sustainEnv = 0.0f
+    private var prevEnergy = 0.0f
+    private var reverbEnv = 0.0f
+    private var prevMags = FloatArray(128)
     private var lastEmitMs = 0L
 
     fun start(): Boolean {
@@ -84,7 +91,6 @@ class AudioVisualizerBridge(
         val rawTreble = avgBand(2200.0, 12000.0)
         val rawVocal = avgBand(350.0, 2800.0)
 
-        // Phase 3.11: Higher floor & slower peak decay preserve true quiet-vs-loud dynamic contrast
         peakBass = max(rawBass, max(peakBass * 0.9965f, 0.24f))
         peakMid = max(rawMid, max(peakMid * 0.9965f, 0.22f))
         peakTreble = max(rawTreble, max(peakTreble * 0.9965f, 0.16f))
@@ -95,7 +101,6 @@ class AudioVisualizerBridge(
         val nTreble = min(1.0f, rawTreble / peakTreble)
         val nVocal = min(1.0f, rawVocal / peakVocal)
 
-        // Dual-band onset: captures both kick drum (low) and snare/percussion snap (mid-high)
         bassAvg = bassAvg * 0.86f + nBass * 0.14f
         val snareNow = nMid * 0.65f + nTreble * 0.50f
         snareAvg = snareAvg * 0.86f + snareNow * 0.14f
@@ -106,7 +111,7 @@ class AudioVisualizerBridge(
         val snareOnset = if (snareDelta > 0.15f) min(1.0f, snareDelta * 2.5f) else 0f
         val onset = max(kickOnset, snareOnset)
 
-        // Vocal / Melody Sustain (Legato): charges smoothly when vocal band stays steady with low flux
+        // Vocal / Melody Sustain (Legato)
         val vocalFlux = abs(nVocal - prevVocal)
         prevVocal = prevVocal * 0.65f + nVocal * 0.35f
         val isSustained = nVocal > 0.20f && vocalFlux < 0.15f && onset < 0.36f
@@ -116,17 +121,25 @@ class AudioVisualizerBridge(
             max(0.0f, sustainEnv * if (nVocal < 0.12f) 0.80f else 0.91f)
         }
 
-        // Steady-state 40ms throttle, bypassed immediately (>=16ms) on crisp drum/snare transients
+        // Steady-state 40ms throttle, bypassed immediately (>=16ms) on crisp transients
         val now = System.currentTimeMillis()
         val elapsed = now - lastEmitMs
         val isSharpHit = onset >= 0.30f
         if ((!isSharpHit && elapsed < 40L) || (isSharpHit && elapsed < 16L)) return
         lastEmitMs = now
 
-        // Real-time Log Spectral Centroid (0.0 = deep bass, 0.5 = vocal mid, 1.0 = soaring highs)
+        // Real-time Log Spectral Centroid + Spectral Flatness (Tonality) + Positive Spectral Flux (Attack Slope)
         var wLogSum = 0.0
         var wSum = 0.0
+        var geoLogSum = 0.0
+        var arithSum = 0.0
+        var flatCount = 0
+        var posFlux = 0.0
         val pEnd = min(bins - 1, (8000.0 / binHz).toInt())
+        val fStart = max(2, (120.0 / binHz).toInt())
+        val fEnd = min(bins - 1, (5800.0 / binHz).toInt())
+        if (prevMags.size <= pEnd) prevMags = FloatArray(pEnd + 1)
+
         for (i in 1..pEnd) {
             val re = fft[i * 2].toDouble()
             val im = fft[i * 2 + 1].toDouble()
@@ -135,13 +148,42 @@ class AudioVisualizerBridge(
             val hz = max(40.0, i * binHz)
             wLogSum += ln(hz) * e
             wSum += e
+
+            val diff = mag - prevMags[i].toDouble()
+            if (diff > 0.0) posFlux += diff
+            prevMags[i] = (prevMags[i] * 0.55f + mag.toFloat() * 0.45f)
+
+            if (i in fStart..fEnd) {
+                val pwr = e + 1e-6
+                geoLogSum += ln(pwr)
+                arithSum += pwr
+                flatCount++
+            }
         }
+
         val pitch = if (wSum > 1e-5) {
             val logC = wLogSum / wSum
             ((logC - ln(80.0)) / (ln(5400.0) - ln(80.0))).toFloat().coerceIn(0f, 1f)
         } else 0.5f
 
-        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv)
+        val tonality = if (flatCount > 4 && arithSum > 1e-4) {
+            val flatness = exp(geoLogSum / flatCount) / (arithSum / flatCount)
+            (1.0 - flatness.coerceIn(0.0, 1.0)).toFloat().coerceIn(0f, 1f)
+        } else 0.5f
+
+        val attackSlope = (posFlux / max(6.0, pEnd * 0.065)).toFloat().coerceIn(0f, 1f)
+
+        // Harmonic Decay / Reverb Tail: rises during gentle tonal decay or resonant sustain
+        val energyNow = nBass * 0.42f + nMid * 0.38f + nTreble * 0.20f
+        val isGentleTail = energyNow > 0.05f && energyNow <= prevEnergy * 1.02f && tonality > 0.44f && onset < 0.26f
+        reverbEnv = if (isGentleTail || (sustainEnv > 0.28f && tonality > 0.48f)) {
+            min(1.0f, reverbEnv + 0.075f * tonality)
+        } else {
+            max(0.0f, reverbEnv * if (energyNow < 0.04f) 0.90f else 0.965f)
+        }
+        prevEnergy = prevEnergy * 0.72f + energyNow * 0.28f
+
+        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv)
     }
 
     fun stop() {
