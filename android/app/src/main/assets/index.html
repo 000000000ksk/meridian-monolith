@@ -981,14 +981,21 @@
   let currentAudioUrl = null;
   let currentThumbUrl = null;
 
-  let audioCtx = null, analyser = null, mediaSrc = null, micStream = null, micSrc = null, fftBuf = null;
+  let audioCtx = null, analyser = null, splitter = null, analyserL = null, analyserR = null;
+  let mediaSrc = null, micStream = null, micSrc = null, fftBuf = null, fftBufL = null, fftBufR = null;
   const audioMetrics = {
     bass: 0, mid: 0, treble: 0, onset: 0,
-    peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, bassAvg: 0.10,
+    peakBass: 0.24, peakMid: 0.22, peakTreble: 0.18, peakVocal: 0.18, bassAvg: 0.10,
     avgEnergy: 0.12, prevMT: 0, relPeak: 0, shock: -1.0, shockCooldown: 0, flowTime: 0,
     onsetTimes: [], lastPeakSec: -10, lastStrikeSec: -10, strikeRate: 1.0,
     estBpm: 112.0, bpmConf: 0.0, beatPhase: 0.0, beatIndex: 0, beatPulse: 0.0, barAccent: 0.0,
-    shortEnergy: 0.10, longEnergy: 0.14, valleyEnergy: 0.14, climaxActive: false, climax: 0.0, pitch: 0.50
+    shortEnergy: 0.10, longEnergy: 0.14, valleyEnergy: 0.14, climaxActive: false, climax: 0.0, pitch: 0.50,
+    // Phase 3.9: 3-Layer Spatial Soundstage (Vocal Sustain + Hybrid Stereo/Virtual Panning + Coupled Wind)
+    vocal: 0.0, prevVocal: 0.0, sustain: 0.0,
+    drumPan: 0.0, drumHit: 0.0, drumSide: 1.0,
+    vocalPan: 0.0, vocalSweepPhase: 0.0,
+    highPan: 0.0, highSpark: 0.0,
+    windX: 0.22, windVelX: 0.0
   };
 
   function ensureAudioContext() {
@@ -1000,6 +1007,17 @@
       analyser.fftSize = 1024;
       analyser.smoothingTimeConstant = 0.78;
       fftBuf = new Uint8Array(analyser.frequencyBinCount);
+      splitter = audioCtx.createChannelSplitter(2);
+      analyserL = audioCtx.createAnalyser();
+      analyserR = audioCtx.createAnalyser();
+      analyserL.fftSize = 512;
+      analyserR.fftSize = 512;
+      analyserL.smoothingTimeConstant = 0.74;
+      analyserR.smoothingTimeConstant = 0.74;
+      fftBufL = new Uint8Array(analyserL.frequencyBinCount);
+      fftBufR = new Uint8Array(analyserR.frequencyBinCount);
+      splitter.connect(analyserL, 0);
+      splitter.connect(analyserR, 1);
     }
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     return audioCtx;
@@ -1010,6 +1028,7 @@
     if (!ctx || mediaSrc) return;
     mediaSrc = ctx.createMediaElementSource(audioEl);
     mediaSrc.connect(analyser);
+    if (splitter) mediaSrc.connect(splitter);
     analyser.connect(ctx.destination);
   }
 
@@ -1082,15 +1101,22 @@
 
   function updateAudioMetrics(dt) {
     let nBass = 0, nMid = 0, nTreble = 0, rawOnset = 0, rawPitch = 0.50;
+    let nVocal = 0, rawSustain = -1;
+    let hasStereo = false, realDrumPan = 0, realVocalPan = 0, realHighPan = 0;
     let hasSignal = false;
     const sens = 0.35 + state.sen * 1.45;
 
     if (state.nativeFftOverride) {
       const nf = state.nativeFftOverride;
-      nBass = Math.min(1.0, (nf.bass || 0) * (0.65 + state.sen * 0.70));
-      nMid = Math.min(1.0, (nf.mid || 0) * (0.65 + state.sen * 0.70));
-      nTreble = Math.min(1.0, (nf.treble || 0) * (0.65 + state.sen * 0.70));
+      const nGain = 0.65 + state.sen * 0.70;
+      nBass = Math.min(1.0, (nf.bass || 0) * nGain);
+      nMid = Math.min(1.0, (nf.mid || 0) * nGain);
+      nTreble = Math.min(1.0, (nf.treble || 0) * nGain);
       rawOnset = Math.min(1.0, (nf.onset || 0) * (0.75 + state.sen * 0.55));
+      nVocal = typeof nf.vocal === 'number'
+        ? Math.min(1.0, nf.vocal * nGain)
+        : Math.min(1.0, nMid * 0.85 + nTreble * 0.15);
+      if (typeof nf.sustain === 'number') rawSustain = Math.max(0.0, Math.min(1.0, nf.sustain));
       rawPitch = typeof nf.pitch === 'number'
         ? Math.max(0.0, Math.min(1.0, nf.pitch))
         : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
@@ -1100,25 +1126,46 @@
       const sr = audioCtx ? audioCtx.sampleRate : 44100;
       const binHz = sr / analyser.fftSize;
       const maxBin = fftBuf.length - 1;
-      const avgBand = (loHz, hiHz) => {
-        const b0 = Math.max(1, Math.floor(loHz / binHz));
-        const b1 = Math.min(maxBin, Math.ceil(hiHz / binHz));
+      const avgBand = (buf, bHz, mBin, loHz, hiHz) => {
+        const b0 = Math.max(1, Math.floor(loHz / bHz));
+        const b1 = Math.min(mBin, Math.ceil(hiHz / bHz));
         let sum = 0, count = 0;
-        for (let i = b0; i <= b1; i++) { sum += fftBuf[i]; count++; }
+        for (let i = b0; i <= b1; i++) { sum += buf[i]; count++; }
         return count > 0 ? (sum / (count * 255)) : 0;
       };
-      const rawBass = avgBand(20, 160);
-      const rawMid = avgBand(160, 2200);
-      const rawTreble = avgBand(2200, 12000);
+      const rawBass = avgBand(fftBuf, binHz, maxBin, 20, 160);
+      const rawMid = avgBand(fftBuf, binHz, maxBin, 160, 2200);
+      const rawTreble = avgBand(fftBuf, binHz, maxBin, 2200, 12000);
+      const rawVocal = avgBand(fftBuf, binHz, maxBin, 350, 2800);
       audioMetrics.peakBass = Math.max(rawBass, audioMetrics.peakBass * 0.994, 0.14);
       audioMetrics.peakMid = Math.max(rawMid, audioMetrics.peakMid * 0.994, 0.12);
       audioMetrics.peakTreble = Math.max(rawTreble, audioMetrics.peakTreble * 0.994, 0.08);
+      audioMetrics.peakVocal = Math.max(rawVocal, audioMetrics.peakVocal * 0.994, 0.11);
       nBass = Math.min(1.0, (rawBass / audioMetrics.peakBass) * sens);
       nMid = Math.min(1.0, (rawMid / audioMetrics.peakMid) * sens);
       nTreble = Math.min(1.0, (rawTreble / audioMetrics.peakTreble) * sens);
+      nVocal = Math.min(1.0, (rawVocal / audioMetrics.peakVocal) * sens);
       audioMetrics.bassAvg = audioMetrics.bassAvg * 0.90 + nBass * 0.10;
       const delta = nBass - audioMetrics.bassAvg;
       if (delta > 0.15) rawOnset = Math.min(1.0, delta * 2.6);
+
+      // Web Audio true L/R stereo per-band panning
+      if (analyserL && analyserR && fftBufL && fftBufR && state.isPlaying && !state.micActive) {
+        analyserL.getByteFrequencyData(fftBufL);
+        analyserR.getByteFrequencyData(fftBufR);
+        const sBinHz = sr / analyserL.fftSize;
+        const sMax = fftBufL.length - 1;
+        const bandPan = (lo, hi) => {
+          const l = avgBand(fftBufL, sBinHz, sMax, lo, hi);
+          const r = avgBand(fftBufR, sBinHz, sMax, lo, hi);
+          const tot = l + r;
+          return tot > 0.015 ? Math.max(-1.0, Math.min(1.0, ((r - l) / tot) * 2.6)) : 0.0;
+        };
+        realDrumPan = bandPan(40, 260) * 0.65 + bandPan(260, 1200) * 0.35;
+        realVocalPan = bandPan(350, 2800);
+        realHighPan = bandPan(2800, 12000);
+        hasStereo = true;
+      }
 
       // Web Audio log spectral centroid (matches Android native pitch)
       let wLog = 0, wE = 0;
@@ -1136,7 +1183,23 @@
     }
 
     const pitchTarget = hasSignal ? rawPitch : 0.50;
+    const prevPitch = audioMetrics.pitch;
     audioMetrics.pitch += (pitchTarget - audioMetrics.pitch) * Math.min(1.0, dt * 6.5);
+    const pitchVel = (audioMetrics.pitch - prevPitch) / Math.max(0.008, dt);
+
+    // Vocal envelope & Legato Sustain (native sustain when provided, JS flux fallback for Web)
+    audioMetrics.vocal += ((hasSignal ? nVocal : 0) - audioMetrics.vocal) * Math.min(1.0, dt * (nVocal > audioMetrics.vocal ? 7.5 : 3.2));
+    if (rawSustain < 0) {
+      const vFlux = Math.abs(nVocal - audioMetrics.prevVocal);
+      audioMetrics.prevVocal = audioMetrics.prevVocal * 0.72 + nVocal * 0.28;
+      if (hasSignal && nVocal > 0.22 && vFlux < 0.16 && rawOnset < 0.34) {
+        rawSustain = Math.min(1.0, audioMetrics.sustain + dt * (0.95 + nVocal * 0.90));
+      } else {
+        rawSustain = audioMetrics.sustain * Math.exp(-dt * (nVocal < 0.14 ? 3.8 : 1.65));
+      }
+    }
+    const susTarget = hasSignal ? rawSustain : 0.0;
+    audioMetrics.sustain += (susTarget - audioMetrics.sustain) * Math.min(1.0, dt * (susTarget > audioMetrics.sustain ? 3.8 : 2.1));
 
     const mode = state.motionMode; // 0: PULSE, 1: ORBIT, 2: STILL
 
@@ -1279,17 +1342,66 @@
       if (audioMetrics.shock > 1.0) audioMetrics.shock = -1.0;
     }
 
-    // Tempo & Rhythm-Synced Radial Flow Clock (smoothly falls back to volume flow on non-rhythmic tracks)
-    const conf = audioMetrics.bpmConf;
+    // Phase 3.9: 3-Layer Spatial Soundstage (Hybrid Real L/R Stereo on Web / Virtual Soundstage on Android)
+    const sharpDrum = hasSignal && (rawOnset > 0.25 || (mtStrike > 0.42 && nBass > 0.32));
+    if (sharpDrum) {
+      const hitStr = Math.min(1.0, Math.max(rawOnset, mtStrike * 0.80));
+      audioMetrics.drumHit = Math.max(audioMetrics.drumHit, hitStr);
+      if (hasStereo && Math.abs(realDrumPan) > 0.10) {
+        audioMetrics.drumPan += (realDrumPan - audioMetrics.drumPan) * 0.72;
+      } else {
+        // Organic non-repeating stage placement: snare/high hits swing wider, deep kicks anchor closer to center
+        audioMetrics.drumSide = -audioMetrics.drumSide;
+        const spread = 0.28 + Math.min(0.60, nTreble * 0.42 + Math.abs(audioMetrics.pitch - 0.45) * 0.55);
+        const jitter = Math.sin(elapsedSec * 7.3 + nMid * 5.1) * 0.18;
+        audioMetrics.drumPan = Math.max(-0.92, Math.min(0.92, audioMetrics.drumSide * spread + jitter));
+      }
+      // Drum-to-Wind Coupling: a drum hit on the right physically pushes the mid-layer airflow leftward
+      audioMetrics.windVelX -= audioMetrics.drumPan * hitStr * (mode === 2 ? 0.55 : 1.38);
+    }
+    audioMetrics.drumHit *= Math.exp(-dt * (mode === 2 ? 4.2 : 6.4));
+
+    // Coupled Macro Airflow Vector (windX) smoothly bridges independent drum hits into sweeping vocal drift
+    const windRest = hasStereo ? realVocalPan * 0.75 : Math.sin(elapsedSec * 0.23) * 0.28;
+    audioMetrics.windVelX += (windRest - audioMetrics.windX) * dt * 1.45;
+    audioMetrics.windVelX *= Math.exp(-dt * 2.2);
+    audioMetrics.windX = Math.max(-1.0, Math.min(1.0, audioMetrics.windX + audioMetrics.windVelX * dt));
+
+    // Vocal / Melody Sweep Pan (glides across stage with wind + pitch contour, or follows true L/R on Web)
+    if (hasStereo && Math.abs(realVocalPan) > 0.08) {
+      audioMetrics.vocalPan += (realVocalPan - audioMetrics.vocalPan) * Math.min(1.0, dt * 5.5);
+    } else {
+      const sweepSpeed = (0.38 + audioMetrics.sustain * 0.72 + audioMetrics.vocal * 0.35) * (mode === 2 ? 0.55 : 1.0);
+      audioMetrics.vocalSweepPhase += dt * sweepSpeed;
+      const targetVocalPan = Math.max(-0.92, Math.min(0.92,
+        audioMetrics.windX * 0.68 +
+        Math.sin(audioMetrics.vocalSweepPhase) * (0.28 + audioMetrics.sustain * 0.38) +
+        Math.max(-0.32, Math.min(0.32, pitchVel * 0.22))
+      ));
+      audioMetrics.vocalPan += (targetVocalPan - audioMetrics.vocalPan) * Math.min(1.0, dt * 3.2);
+    }
+
+    // Upper-Layer High-Frequency Stardust Pan (independent shimmer across upper/outer sky)
+    const hiTrans = Math.max(0.0, nTreble - audioMetrics.treble * 0.82);
+    if (hasSignal && (hiTrans > 0.14 || nTreble > 0.42)) {
+      audioMetrics.highSpark = Math.max(audioMetrics.highSpark, Math.min(1.0, nTreble * 0.75 + hiTrans * 1.6));
+      if (hasStereo && Math.abs(realHighPan) > 0.08) {
+        audioMetrics.highPan += (realHighPan - audioMetrics.highPan) * 0.58;
+      } else {
+        const hiTarget = Math.sin(elapsedSec * 1.9 + audioMetrics.pitch * 9.4) * 0.85;
+        audioMetrics.highPan += (hiTarget - audioMetrics.highPan) * 0.32;
+      }
+    }
+    audioMetrics.highSpark *= Math.exp(-dt * 4.2);
+
+    // Organic, Non-Cyclic Airflow Clock (eliminates artificial 4/4 pumping rings on waltz/ballad/vocal tracks)
     let flowSpeed;
     if (mode === 0) {
-      const groove = (1.0 - conf) + conf * (0.40 + beatPush * 1.65 + audioMetrics.barAccent * 0.45);
-      flowSpeed = (beatsPerSec * 0.26) * groove * (0.42 + audioMetrics.bass * 0.56 + audioMetrics.onset * 0.62);
+      flowSpeed = 0.14 + audioMetrics.vocal * 0.24 + audioMetrics.sustain * 0.28 + audioMetrics.drumHit * 0.18 + Math.abs(audioMetrics.windX) * 0.12;
     } else if (mode === 1) {
-      const barGroove = (1.0 - conf) + conf * (0.60 + barWave * 0.80 + audioMetrics.barAccent * 0.32);
-      flowSpeed = (beatsPerSec * 0.17) * barGroove * (0.50 + audioMetrics.mid * 0.45 + audioMetrics.bass * 0.25);
+      flowSpeed = 0.11 + audioMetrics.vocal * 0.20 + audioMetrics.sustain * 0.26 + audioMetrics.mid * 0.14;
     } else {
-      flowSpeed = (0.02 + audioMetrics.onset * 0.34 + audioMetrics.mid * 0.16) * audioMetrics.strikeRate;
+      flowSpeed = 0.03 + audioMetrics.sustain * 0.20 + audioMetrics.onset * 0.18 + audioMetrics.vocal * 0.12;
     }
     audioMetrics.flowTime += dt * flowSpeed;
 
@@ -1797,6 +1909,10 @@
     uniform float uClimax;
     uniform vec3 uAuraColor;
     uniform float uPitch;
+    uniform float uVocal;
+    uniform float uSustain;
+    uniform float uDrumPan;
+    uniform float uDrumHit;
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
@@ -1986,19 +2102,24 @@
       vec4 reflCol = vec4(0.0);
       if (p.y < baseY && p.y > baseY - 0.62) {
         float dist = baseY - p.y;
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0020 * (1.0 + uBass * 1.3);
+        float drumDist = abs(p.x - uDrumPan * 0.72);
+        float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0018 * (1.0 + uBass * 1.1) + drumRipple;
         vec2 rp = vec2(p.x + ripple, baseY + dist * 1.12 - 0.08);
         reflCol = evalReflection(rp, tiltShift) * exp(-dist * 4.4);
       }
 
-      // Razor-faint obsidian horizon sheen line directly under the specimen base
-      float horizon = exp(-abs(p.y - baseY) * 160.0) * smoothstep(0.95, 0.15, abs(p.x)) * (0.14 + uBass * 0.08);
-      vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : vec3(0.86, 0.92, 1.00)));
+      // Obsidian horizon sheen + localized lower-layer drum floor pulse
+      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.8, 2.0)) * uDrumHit;
+      float horizon = exp(-abs(p.y - baseY) * 145.0) * smoothstep(0.98, 0.12, abs(p.x)) * (0.14 + uBass * 0.07 + drumSpot * 0.28);
+      vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
 
-      // Climax-only subtle deep backlight aura behind specimen (preserves pure OLED black during verses)
+      // Subtle deep backlight aura: breathes softly on sustained vocals & expands cleanly during climaxes
       vec3 auraHue = (uPreset >= 2.5) ? uAuraColor : hCol;
-      float auraRad = length(p - vec2(0.0, 0.06));
-      float auraGlow = exp(-auraRad * 1.55) * smoothstep(1.85, 0.25, auraRad) * uClimax * (0.24 + uBass * 0.08);
+      float vocalBreath = uVocal * uSustain;
+      float auraRad = length(p - vec2(uDrumPan * 0.06, 0.06 + (uPitch - 0.48) * 0.12));
+      float auraStrength = uClimax * (0.24 + uBass * 0.08) + vocalBreath * 0.11;
+      float auraGlow = exp(-auraRad * 1.55) * smoothstep(1.85, 0.25, auraRad) * auraStrength;
       vec3 backAura = auraHue * auraGlow * (1.0 - mainCol.a * 0.85);
 
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
@@ -2041,6 +2162,14 @@
     uniform float uBeat;
     uniform float uBar;
     uniform float uPitch;
+    uniform float uVocal;
+    uniform float uSustain;
+    uniform float uDrumPan;
+    uniform float uDrumHit;
+    uniform float uVocalPan;
+    uniform float uHighPan;
+    uniform float uHighSpark;
+    uniform float uWindX;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -2124,93 +2253,119 @@
         colData = aColTo;
       }
 
-      // Split 78% anchored specimen grains (preserves sharp artwork) vs 22% center-clear perimeter aura radial flow
-      float isFlow = step(0.78, seed);
+      // Phase 3.9: 3-Layer Spatial Soundstage (Zero Center-Out Cyclic Rings)
+      // 0.00..0.76: Anchored Specimen Core | 0.76..0.82: Lower Drum/Mirror Stage
+      // 0.82..0.94: Mid Contour Vocal-Sustain Airflow | 0.94..1.00: Upper Sky Stardust
+      float isLowerDrum = step(0.76, seed) * (1.0 - step(0.82, seed));
+      float isMidVocal  = step(0.82, seed) * (1.0 - step(0.94, seed));
+      float isUpperHigh = step(0.94, seed);
+      float isSpatial   = step(0.76, seed);
+
       float flowAlphaMul = 1.0;
+      float layerSparkAdd = 0.0;
+      float vocalBreath = uVocal * uSustain;
       vFlow = 0.0;
       vFlowAng = 0.0;
 
-      if (isFlow > 0.5) {
-        float life = fract(uFlowTime * (0.48 + fract(seed * 19.31) * 0.52) + fract(seed * 7.13));
-        vec2 rawDir = normalize(pos.xy + vec2(cos(seed * 43.1), sin(seed * 43.1)) * 0.06);
-        // Pitch Elevation: soaring highs lift particle streams skyward; deep bass grounds them downward
-        float pitchShift = (uPitch - 0.48) * 0.85;
-        vec2 dir = normalize(rawDir + vec2(0.0, pitchShift));
-        // Spawn from the outer silhouette/perimeter so faces & artwork center stay crystal-clear
-        float rimRad = 0.64 + 0.22 * fract(seed * 13.7);
-        vec2 originXY = mix(rawDir * rimRad, pos.xy, 0.26);
-        vec2 moveDir = dir;
-
-        if (uMotion < 0.5) {
-          // PULSE: Crisp straight radial light streaks shooting out from the artwork rim on the beat
-          float dist = pow(life, 0.82) * (0.56 + uBass * 0.30 + uDyn * 0.24 + uBeat * 0.20);
-          pos.xy = originXY + dir * dist;
-          pos.z += (life - 0.25) * (0.14 + uBass * 0.16 + uBar * 0.08);
-          vFlow = clamp(0.45 + uBass * 0.40 + uBeat * 0.35, 0.35, 1.0);
-        } else if (uMotion < 1.5) {
-          // ORBIT: Graceful subtle spiral vortex breathing with 4-beat bar phase
-          float spinDir = fract(seed * 11.7) > 0.5 ? 1.0 : -1.0;
-          float ang = life * (0.72 + uMid * 0.42 + uBar * 0.32) * spinDir;
-          float ca = cos(ang), sa = sin(ang);
-          vec2 sDir = vec2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
-          float dist = pow(life, 0.90) * (0.54 + uMid * 0.28 + uBass * 0.20 + uBar * 0.12);
-          pos.xy = originXY + sDir * dist;
-          pos.z += sin(life * 3.14159) * (0.12 + uMid * 0.12 + uBar * 0.06);
-          moveDir = normalize(sDir + vec2(-sDir.y, sDir.x) * (0.35 * spinDir));
-          vFlow = clamp(0.35 + uMid * 0.45 + uBar * 0.25, 0.28, 0.92);
-        } else {
-          // STILL: Delicate concentric ripple streaks that awaken on piano/minimalist strikes
-          float dist = pow(life, 1.04) * (0.46 + uOnset * 0.34 + uMid * 0.20);
-          pos.xy = originXY + dir * dist;
-          pos.z += sin(life * 3.14159) * (0.05 + uOnset * 0.08);
-          vFlow = clamp(0.22 + uOnset * 0.55 + uMid * 0.25, 0.18, 0.85);
-        }
-
-        // In screen space (gl_PointCoord.y is downward), flip Y for exact travel angle alignment
+      if (isLowerDrum > 0.5) {
+        // LAYER 1 (Lower / Foreground Mirror Stage): Independent localized drum bursts & grounded floor ripples
+        float h1 = fract(seed * 53.71);
+        float h2 = fract(seed * 91.37);
+        float h3 = fract(seed * 27.19);
+        float spotX = uDrumPan * 0.74 + (h1 - 0.5) * 0.62;
+        float floorY = -0.80 + h2 * 0.34;
+        float burst = uDrumHit * (0.65 + uBass * 0.55);
+        float ang = (h3 - 0.5) * 2.2;
+        vec2 burstDir = normalize(vec2(cos(ang) * 0.85 - uDrumPan * 0.35, 0.25 + abs(sin(ang)) * 0.55));
+        float burstDist = (1.0 - uDrumHit) * (0.14 + h3 * 0.22) * (0.5 + uBass * 0.7);
+        pos.xy = vec2(spotX, floorY) + burstDir * burstDist;
+        pos.z = 0.14 + (h2 - 0.5) * 0.18 + burst * 0.16;
+        vFlow = clamp(burst * 0.85, 0.0, 0.92);
+        vFlowAng = atan(-burstDir.y, burstDir.x);
+        layerSparkAdd = burst * (0.55 + h1 * 0.55);
+        flowAlphaMul = clamp((burst * 1.35 + uBass * 0.24) * smoothstep(-0.32, -0.58, pos.y), 0.0, 1.35);
+      } else if (isMidVocal > 0.5) {
+        // LAYER 2 (Mid / Contour Airflow): Edge-shedding vocal ribbon streams driven by Wind + Vocal Sustain + Pitch
+        float h1 = fract(seed * 19.31);
+        float h2 = fract(seed * 7.13);
+        float h3 = fract(seed * 41.73);
+        // Irregular per-particle speed prevents synchronized wave rings
+        float speedScale = 0.34 + h1 * 0.58;
+        float life = fract(uFlowTime * speedScale + h2);
+        // Coupled airflow direction: drum-pushed wind + vocal sweep (X) & melodic pitch elevation (Y)
+        float windDirX = uWindX * 0.82 + uVocalPan * 0.52;
+        float pitchDirY = (uPitch - 0.46) * 0.92 + uSustain * 0.26 + (h3 - 0.5) * 0.28;
+        vec2 windVec = normalize(vec2(windDirX + (h1 - 0.5) * 0.34, pitchDirY));
+        // Gentle lateral ribbon undulation while sustaining
+        vec2 perpVec = vec2(-windVec.y, windVec.x);
+        float waveLat = sin(life * 4.4 + seed * 29.0 + uTime * 0.9) * (0.045 + uSustain * 0.085) * life;
+        // Longer travel & silky ribbon stretch when vocal sustain is high
+        float reach = (0.34 + uSustain * 0.46 + uVocal * 0.22 + uMid * 0.14) * (uMotion > 1.5 ? 0.72 : 1.0);
+        float dist = pow(life, 0.86) * reach;
+        // Shed smoothly off actual artwork contours (no forced center ring!)
+        pos.xy = pos.xy + windVec * dist + perpVec * waveLat;
+        pos.z = pos.z + sin(life * 3.14159) * (0.08 + uSustain * 0.14) - 0.04;
+        vec2 moveDir = normalize(windVec + perpVec * cos(life * 4.4 + seed * 29.0) * 0.28);
+        vFlow = clamp(0.28 + uSustain * 0.62 + uVocal * 0.24, 0.20, 1.0);
         vFlowAng = atan(-moveDir.y, moveDir.x);
 
-        // Center-clear mask keeps faces/typography pristine while lighting up the outer OLED void
-        float centerClear = smoothstep(0.54, 0.78, length(pos.xy));
-        float envLife = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.54, 1.0, life));
-        float stillGate = uMotion > 1.5 ? (0.28 + uOnset * 0.95 + uMid * 0.55) : (0.68 + uBass * 0.35 + uMid * 0.25);
-        flowAlphaMul = clamp(centerClear * envLife * stillGate * 1.48, 0.0, 1.38);
+        // Favor bright artwork contours & edges so faces/text interiors stay pristine
+        float contourMask = smoothstep(0.08, 0.52, edge + colData.a * 0.45);
+        float envLife = smoothstep(0.0, 0.18, life) * (1.0 - smoothstep(0.46, 1.0, life));
+        float vocalGate = uMotion > 1.5
+          ? (0.18 + uSustain * 0.95 + uVocal * 0.55)
+          : (0.28 + uSustain * 0.82 + uVocal * 0.48 + uMid * 0.20);
+        flowAlphaMul = clamp(contourMask * envLife * vocalGate * 1.42, 0.0, 1.35);
+      } else if (isUpperHigh > 0.5) {
+        // LAYER 3 (Upper / Outer Recessed Sky): Independent high-frequency diamond stardust
+        float h1 = fract(seed * 67.13);
+        float h2 = fract(seed * 31.89);
+        float h3 = fract(seed * 83.41);
+        float skyX = mix((h1 - 0.5) * 1.95, uHighPan * 0.82 + (h1 - 0.5) * 0.72, 0.55);
+        float skyY = 0.30 + h2 * 0.74 + (uPitch - 0.48) * 0.20;
+        // Softly push any stray particle out of center face zone into upper/outer void
+        if (abs(skyX) < 0.42 && skyY < 0.58) skyY += 0.32;
+        float driftX = sin(uTime * (0.45 + h3 * 0.6) + seed * 37.0) * 0.06 + uWindX * 0.14;
+        float driftY = cos(uTime * (0.38 + h1 * 0.5) + seed * 23.0) * 0.04;
+        pos.xy = vec2(skyX + driftX, skyY + driftY);
+        pos.z = -0.22 - h3 * 0.26;
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * (4.2 + h2 * 5.8) + seed * 61.0), 3.0);
+        float panMatch = exp(-pow((skyX - uHighPan * 0.80) * 1.45, 2.0));
+        float hiAct = uHighSpark * (0.45 + panMatch * 0.85) + uTreble * 0.35;
+        layerSparkAdd = twinkle * hiAct * 1.25;
+        flowAlphaMul = clamp((0.12 + hiAct * 0.92) * (0.35 + twinkle * 0.85), 0.0, 1.25);
       } else {
-        // Anchored specimen grains: mode-specific drum/vocal/string choreography
+        // ANCHORED SPECIMEN CORE (76%): Crisp artwork + Vocal Breath Weightless Lift
         float phase = uTime * (0.42 + seed * 0.32) + seed * 6.28318;
         float idleScale = uMotion > 1.5 ? 0.24 : (uMotion > 0.5 ? 0.85 : 1.0);
-        float idleAmp = (layer > 2.5 ? 0.020 : 0.0032) * idleScale;
+        float idleAmp = (layer > 2.5 ? 0.016 : 0.0028) * idleScale;
         pos.x += sin(phase) * idleAmp;
-        pos.y += cos(phase * 0.83) * idleAmp;
+        pos.y += cos(phase * 0.83) * idleAmp + vocalBreath * (uMotion > 1.5 ? 0.014 : 0.028);
         pos.z += sin(phase * 0.67 + pos.x * 2.0) * idleAmp * 1.15;
 
-        // Drum kick / low-end Z-axis push & scale
+        // Drum kick / low-end subtle Z-depth relief
         if (uMotion < 0.5) {
-          pos.z += uBass * (0.105 + edge * 0.095) + uDyn * 0.055;
-          pos.xy *= 1.0 + uBass * 0.036 + uDyn * 0.022;
+          pos.z += uBass * (0.088 + edge * 0.082) + uDyn * 0.042;
+          pos.xy *= 1.0 + uBass * 0.028 + uDyn * 0.016 + vocalBreath * 0.012;
         } else if (uMotion < 1.5) {
-          pos.z += uBass * (0.065 + edge * 0.055) + uMid * 0.040;
-          pos.xy *= 1.0 + uBass * 0.022 + uMid * 0.016;
+          pos.z += uBass * (0.055 + edge * 0.048) + uMid * 0.036;
+          pos.xy *= 1.0 + uBass * 0.018 + vocalBreath * 0.014;
         } else {
-          pos.z += uBass * 0.018 + uOnset * (0.025 + edge * 0.035);
-          pos.xy *= 1.0 + uBass * 0.006;
+          pos.z += uBass * 0.016 + uOnset * (0.022 + edge * 0.028);
+          pos.xy *= 1.0 + vocalBreath * 0.008;
         }
 
-        // Vocal / mid-range focus tightening
-        float focusTighten = max(0.0, 1.0 - uMid * 0.82);
-        pos.xy += aNormal.xy * (1.0 - edge) * 0.0065 * focusTighten;
-
-        // Strings / guitar / cymbal high-frequency edge vibration
-        float vibAmp = uMotion < 0.5 ? 0.0095 : (uMotion < 1.5 ? 0.0055 : 0.0040);
-        float vibFreq = uMotion < 0.5 ? 26.0 : (uMotion < 1.5 ? 12.0 : 16.0);
+        // Vocal focus tightening & high-frequency fine edge shimmer
+        float focusTighten = max(0.0, 1.0 - uVocal * 0.78);
+        pos.xy += aNormal.xy * (1.0 - edge) * 0.0055 * focusTighten;
+        float vibAmp = uMotion < 0.5 ? 0.0082 : (uMotion < 1.5 ? 0.0048 : 0.0035);
+        float vibFreq = uMotion < 0.5 ? 24.0 : (uMotion < 1.5 ? 12.0 : 16.0);
         float hiVib = sin(uTime * vibFreq + seed * 91.0) * uTreble * edge * vibAmp;
         pos.xy += aNormal.xy * hiVib;
       }
 
-      // Expanding center-out shockwave / piano ripple passing through particles
-      float pRad = length(pos.xy);
-      float pRingW = uMotion > 1.5 ? 0.14 : 0.095;
-      float pShock = (uShock >= 0.0) ? exp(-pow((pRad - uShock * 1.15) / pRingW, 2.0)) * (1.0 - uShock) : 0.0;
-      pos.z += pShock * (uMotion > 1.5 ? 0.035 : 0.085);
+      // Grounded lower-edge relief pulse (replaces mechanical center-out ring across faces)
+      float pShock = isLowerDrum * uDrumHit * 0.65;
 
       // Enhanced 2.5D sculptural depth separation during Micro-Drift & touch tilt
       pos.z *= 1.38;
@@ -2241,28 +2396,32 @@
       vChroma = isChroma;
       float isFlash = (layer > 1.5 && layer < 2.5) ? 1.0 : 0.0;
 
-      // ~8% elite high-luminance beat-synced diamond sparks along edges and bright facets
-      float sparkSel = step(0.915, fract(seed * 37.17 + edge * 2.31));
+      // Diamond sparks along bright facets + independent Lower-Drum & Upper-Sky spatial sparks
+      float sparkSel = step(0.918, fract(seed * 37.17 + edge * 2.31)) * (1.0 - isSpatial);
       float sparkPulse = pow(0.5 + 0.5 * sin(uTime * (3.1 + seed * 4.4) + seed * 41.0), 2.4);
-      float spark = sparkSel * smoothstep(0.12, 0.68, edge + colData.a * 0.60) * (0.35 + sparkPulse * 0.65 + uOnset * 0.85 + uBass * 0.35)
-        + pShock * (0.55 + edge * 0.75) * (uMotion > 1.5 ? 0.65 : 1.05);
+      float spark = sparkSel * smoothstep(0.12, 0.68, edge + colData.a * 0.60) * (0.30 + sparkPulse * 0.60 + uOnset * 0.75 + uBass * 0.28)
+        + layerSparkAdd;
       vSpark = clamp(spark, 0.0, 1.5);
 
       float chromaSizeBoost = mix(1.0, 1.12 + isFlash * 0.16 + edge * 0.10, isChroma);
-      float sparkSizeBoost = 1.0 + vSpark * (0.68 + isChroma * 0.32);
-      float flowLenBoost = isFlow > 0.5 ? (1.45 + vFlow * 0.75) : 1.0;
-      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.30 + glint * 0.42)) * chromaSizeBoost * sparkSizeBoost * flowLenBoost;
-      float maxPt = isFlow > 0.5 ? (4.6 + vFlow * 2.2) : mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, max(isFlash, step(0.25, vSpark)));
+      float sparkSizeBoost = 1.0 + vSpark * (0.64 + isChroma * 0.30);
+      float flowLenBoost = isMidVocal > 0.5
+        ? (1.50 + vFlow * (0.75 + uSustain * 0.55))
+        : (isLowerDrum > 0.5 ? (1.28 + vFlow * 0.55) : 1.0);
+      float ptSize = baseSize * (0.85 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.26 + glint * 0.40 + vocalBreath * 0.18)) * chromaSizeBoost * sparkSizeBoost * flowLenBoost;
+      float maxPt = isMidVocal > 0.5
+        ? (4.8 + vFlow * 2.6 + uSustain * 1.4)
+        : (isLowerDrum > 0.5 ? (4.2 + vFlow * 1.6) : mix(1.85 + isChroma * 0.35, 3.8 + isChroma * 0.65, max(isFlash, step(0.25, vSpark))));
       gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
 
       vColor = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
-      // Restrained pinpoint sparkle alpha: crisp on edges, whisper-fine frost on broad planes; ~8% diamond sparks pop cleanly
       float baseAlpha = (layer > 2.5) ? 0.11 : (layer < 0.5 ? (0.045 + colData.a * 0.11) : (0.10 + colData.a * 0.18 + edge * 0.20));
       float chromaAlphaBoost = mix(1.0, 1.24 + edge * 0.42 + isFlash * 0.34 + glint * 0.32, isChroma);
-      float sparkAlphaAdd = vSpark * (0.48 + isChroma * 0.24);
+      float sparkAlphaAdd = vSpark * (0.46 + isChroma * 0.24);
       float pitchLumBias = clamp(1.0 + (uPitch - 0.48) * pos.y * 0.62, 0.72, 1.32);
-      float flowBoost = (isFlow > 0.5 ? (1.52 + uBar * 0.36 + uBeat * 0.18) : 1.0) * pitchLumBias;
-      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.22 + glint * 0.85 + pShock * 0.65), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
+      float vocalSoftBloom = 1.0 + vocalBreath * 0.24;
+      float flowBoost = (isSpatial > 0.5 ? (1.42 + uSustain * 0.32) : vocalSoftBloom) * pitchLumBias;
+      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vLayer = layer;
       vSeed = seed;
     }
@@ -2388,7 +2547,11 @@
       uDyn: gl.getUniformLocation(reliefProg, 'uDyn'),
       uClimax: gl.getUniformLocation(reliefProg, 'uClimax'),
       uAuraColor: gl.getUniformLocation(reliefProg, 'uAuraColor'),
-      uPitch: gl.getUniformLocation(reliefProg, 'uPitch')
+      uPitch: gl.getUniformLocation(reliefProg, 'uPitch'),
+      uVocal: gl.getUniformLocation(reliefProg, 'uVocal'),
+      uSustain: gl.getUniformLocation(reliefProg, 'uSustain'),
+      uDrumPan: gl.getUniformLocation(reliefProg, 'uDrumPan'),
+      uDrumHit: gl.getUniformLocation(reliefProg, 'uDrumHit')
     };
 
     pLocs = {
@@ -2418,7 +2581,15 @@
       uDyn: gl.getUniformLocation(pointProg, 'uDyn'),
       uBeat: gl.getUniformLocation(pointProg, 'uBeat'),
       uBar: gl.getUniformLocation(pointProg, 'uBar'),
-      uPitch: gl.getUniformLocation(pointProg, 'uPitch')
+      uPitch: gl.getUniformLocation(pointProg, 'uPitch'),
+      uVocal: gl.getUniformLocation(pointProg, 'uVocal'),
+      uSustain: gl.getUniformLocation(pointProg, 'uSustain'),
+      uDrumPan: gl.getUniformLocation(pointProg, 'uDrumPan'),
+      uDrumHit: gl.getUniformLocation(pointProg, 'uDrumHit'),
+      uVocalPan: gl.getUniformLocation(pointProg, 'uVocalPan'),
+      uHighPan: gl.getUniformLocation(pointProg, 'uHighPan'),
+      uHighSpark: gl.getUniformLocation(pointProg, 'uHighSpark'),
+      uWindX: gl.getUniformLocation(pointProg, 'uWindX')
     };
 
     quadVbo = gl.createBuffer();
@@ -2512,8 +2683,9 @@
     // Autonomous Cinematic Micro-Drift (±2.5°-3.8° gentle 3D breathing + subtle Pitch Elevation tilt)
     const driftAmp = (state.motionMode === 2 ? 0.022 : 0.052) * (0.65 + audioMetrics.climax * 0.65 + audioMetrics.mid * 0.25);
     const pitchTilt = -(audioMetrics.pitch - 0.50) * (state.motionMode === 2 ? 0.032 : 0.058);
-    const driftY = Math.sin(elapsedSec * 0.42 + audioMetrics.flowTime * 0.35) * driftAmp;
-    const driftX = Math.cos(elapsedSec * 0.31 + audioMetrics.flowTime * 0.22) * driftAmp * 0.58 + pitchTilt;
+    const spatialYaw = audioMetrics.vocalPan * (state.motionMode === 2 ? 0.015 : 0.032) * (0.4 + audioMetrics.sustain * 0.6);
+    const driftY = Math.sin(elapsedSec * 0.42 + audioMetrics.flowTime * 0.28) * driftAmp + spatialYaw;
+    const driftX = Math.cos(elapsedSec * 0.31 + audioMetrics.flowTime * 0.20) * driftAmp * 0.58 + pitchTilt;
 
     const damp = 1.0 - Math.exp(-8.5 * dt);
     state.rotX += (state.targetRotX + state.gyroX + (state.isDraggingCanvas ? 0 : driftX) - state.rotX) * damp;
@@ -2549,6 +2721,10 @@
     gl.uniform1f(rLocs.uClimax, audioMetrics.climax);
     gl.uniform3f(rLocs.uAuraColor, state.auraColor[0], state.auraColor[1], state.auraColor[2]);
     gl.uniform1f(rLocs.uPitch, audioMetrics.pitch);
+    gl.uniform1f(rLocs.uVocal, audioMetrics.vocal);
+    gl.uniform1f(rLocs.uSustain, audioMetrics.sustain);
+    gl.uniform1f(rLocs.uDrumPan, audioMetrics.drumPan);
+    gl.uniform1f(rLocs.uDrumHit, audioMetrics.drumHit);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (activePointCount > 0) {
@@ -2583,6 +2759,14 @@
       gl.uniform1f(pLocs.uBeat, audioMetrics.beatPulse);
       gl.uniform1f(pLocs.uBar, audioMetrics.barAccent);
       gl.uniform1f(pLocs.uPitch, audioMetrics.pitch);
+      gl.uniform1f(pLocs.uVocal, audioMetrics.vocal);
+      gl.uniform1f(pLocs.uSustain, audioMetrics.sustain);
+      gl.uniform1f(pLocs.uDrumPan, audioMetrics.drumPan);
+      gl.uniform1f(pLocs.uDrumHit, audioMetrics.drumHit);
+      gl.uniform1f(pLocs.uVocalPan, audioMetrics.vocalPan);
+      gl.uniform1f(pLocs.uHighPan, audioMetrics.highPan);
+      gl.uniform1f(pLocs.uHighSpark, audioMetrics.highSpark);
+      gl.uniform1f(pLocs.uWindX, audioMetrics.windX);
       gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
@@ -2912,13 +3096,15 @@
         showToast('Linked · ' + sourceName);
       }
     },
-    setFft(bass, mid, treble, onset, pitch) {
+    setFft(bass, mid, treble, onset, pitch, vocal, sustain) {
       state.nativeFftOverride = {
         bass: bass || 0,
         mid: mid || 0,
         treble: treble || 0,
         onset: onset || 0,
-        pitch: typeof pitch === 'number' ? pitch : undefined
+        pitch: typeof pitch === 'number' ? pitch : undefined,
+        vocal: typeof vocal === 'number' ? vocal : undefined,
+        sustain: typeof sustain === 'number' ? sustain : undefined
       };
     },
     clearNativeFft() { state.nativeFftOverride = null; }

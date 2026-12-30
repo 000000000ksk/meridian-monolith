@@ -1,20 +1,32 @@
 package com.meridian.monolith
 
 import android.media.audiofx.Visualizer
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 
 class AudioVisualizerBridge(
-    private val onBands: (bass: Float, mid: Float, treble: Float, onset: Float, pitch: Float) -> Unit
+    private val onBands: (
+        bass: Float,
+        mid: Float,
+        treble: Float,
+        onset: Float,
+        pitch: Float,
+        vocal: Float,
+        sustain: Float
+    ) -> Unit
 ) {
     private var visualizer: Visualizer? = null
     private var peakBass = 0.22f
     private var peakMid = 0.20f
     private var peakTreble = 0.16f
+    private var peakVocal = 0.18f
     private var bassAvg = 0.10f
     private var snareAvg = 0.10f
+    private var prevVocal = 0.0f
+    private var sustainEnv = 0.0f
     private var lastEmitMs = 0L
 
     fun start(): Boolean {
@@ -70,14 +82,17 @@ class AudioVisualizerBridge(
         val rawBass = avgBand(20.0, 160.0)
         val rawMid = avgBand(160.0, 2200.0)
         val rawTreble = avgBand(2200.0, 12000.0)
+        val rawVocal = avgBand(350.0, 2800.0)
 
         peakBass = max(rawBass, max(peakBass * 0.992f, 0.14f))
         peakMid = max(rawMid, max(peakMid * 0.992f, 0.12f))
         peakTreble = max(rawTreble, max(peakTreble * 0.992f, 0.08f))
+        peakVocal = max(rawVocal, max(peakVocal * 0.992f, 0.11f))
 
         val nBass = min(1.0f, rawBass / peakBass)
         val nMid = min(1.0f, rawMid / peakMid)
         val nTreble = min(1.0f, rawTreble / peakTreble)
+        val nVocal = min(1.0f, rawVocal / peakVocal)
 
         // Dual-band onset: captures both kick drum (low) and snare/percussion snap (mid-high)
         bassAvg = bassAvg * 0.86f + nBass * 0.14f
@@ -89,6 +104,16 @@ class AudioVisualizerBridge(
         val kickOnset = if (kickDelta > 0.14f) min(1.0f, kickDelta * 2.8f) else 0f
         val snareOnset = if (snareDelta > 0.15f) min(1.0f, snareDelta * 2.5f) else 0f
         val onset = max(kickOnset, snareOnset)
+
+        // Vocal / Melody Sustain (Legato): charges smoothly when vocal band stays steady with low flux
+        val vocalFlux = abs(nVocal - prevVocal)
+        prevVocal = prevVocal * 0.65f + nVocal * 0.35f
+        val isSustained = nVocal > 0.22f && vocalFlux < 0.15f && onset < 0.36f
+        sustainEnv = if (isSustained) {
+            min(1.0f, sustainEnv + (nVocal - 0.16f) * 0.16f)
+        } else {
+            max(0.0f, sustainEnv * if (nVocal < 0.14f) 0.80f else 0.91f)
+        }
 
         // Steady-state 40ms throttle, bypassed immediately (>=16ms) on crisp drum/snare transients
         val now = System.currentTimeMillis()
@@ -115,7 +140,7 @@ class AudioVisualizerBridge(
             ((logC - ln(80.0)) / (ln(5400.0) - ln(80.0))).toFloat().coerceIn(0f, 1f)
         } else 0.5f
 
-        onBands(nBass, nMid, nTreble, onset, pitch)
+        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv)
     }
 
     fun stop() {

@@ -179,10 +179,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAudioVisualizer() {
         if (visualizerBridge == null) {
-            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch ->
+            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain ->
                 if (!pageReady) return@AudioVisualizerBridge
                 val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setFft(" +
-                    "%.4f,%.4f,%.4f,%.4f,%.4f)".format(bass, mid, treble, onset, pitch)
+                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(bass, mid, treble, onset, pitch, vocal, sustain)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) webView.evaluateJavascript(js, null)
                 }
