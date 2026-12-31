@@ -2434,7 +2434,7 @@
     state.texAspect = iw / ih;
 
     // Upload crisp retina texture for Pass 1 (up to 1536px)
-    const texMax = gl ? Math.min(1536, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024) : 1024;
+    const texMax = gl ? Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024) : 1024;
     const tScale = Math.min(1, texMax / Math.max(iw, ih));
     const tw = Math.max(16, Math.round(iw * tScale));
     const th = Math.max(16, Math.round(ih * tScale));
@@ -2758,27 +2758,32 @@
 
       if (uvP.x < 0.0 || uvP.x > 1.0 || uvP.y < 0.0 || uvP.y > 1.0) return vec4(0.0);
 
-      // Subtle prism dispersion along tilt
-      float chromaDispScale = (uPreset >= 2.5) ? (0.42 + uClimax * 0.68) : 1.0;
-      vec2 disp = (tiltShift * 0.04 + vec2(0.0011, 0.0006)) * (1.0 + uOnset * 1.1) * chromaDispScale;
+      // Phase 3.29: Ultra-clean minimal dispersion + CAS-style RGB crisp sharpening for print-sharp artwork
+      float chromaDispScale = (uPreset >= 2.5) ? (0.35 + uClimax * 0.45) : 0.75;
+      vec2 disp = (tiltShift * 0.012 + vec2(0.00032, 0.00018)) * (1.0 + uOnset * 0.45) * chromaDispScale;
       vec4 texC = texture2D(uTex, uvP);
       vec3 rgb = vec3(
         texture2D(uTex, clamp(uvP + disp, 0.0, 1.0)).r,
         texC.g,
         texture2D(uTex, clamp(uvP - disp, 0.0, 1.0)).b
       );
+      vec2 px = vec2(0.0012);
+      vec3 cL = texture2D(uTex, clamp(uvP - vec2(px.x, 0.0), 0.0, 1.0)).rgb;
+      vec3 cR = texture2D(uTex, clamp(uvP + vec2(px.x, 0.0), 0.0, 1.0)).rgb;
+      vec3 cU = texture2D(uTex, clamp(uvP - vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      vec3 cD = texture2D(uTex, clamp(uvP + vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      vec3 avgRgb = (cL + cR + cU + cD) * 0.25;
+      rgb = clamp(rgb + (rgb - avgRgb) * 0.34, 0.0, 1.0);
       float luma = getLuma(rgb) * texC.a;
       float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
 
-      // Sobel gradient + crisp unsharp micro-detail + neighbor luma guard (stops dark stripes from punching holes)
-      vec2 px = vec2(0.0015);
-      float lL = getLuma(texture2D(uTex, clamp(uvP - vec2(px.x, 0.0), 0.0, 1.0)).rgb);
-      float lR = getLuma(texture2D(uTex, clamp(uvP + vec2(px.x, 0.0), 0.0, 1.0)).rgb);
-      float lU = getLuma(texture2D(uTex, clamp(uvP - vec2(0.0, px.y), 0.0, 1.0)).rgb);
-      float lD = getLuma(texture2D(uTex, clamp(uvP + vec2(0.0, px.y), 0.0, 1.0)).rgb);
+      float lL = getLuma(cL);
+      float lR = getLuma(cR);
+      float lU = getLuma(cU);
+      float lD = getLuma(cD);
       float avgNbr = (lL + lR + lU + lD) * 0.25;
       float maxNbr = max(max(lL, lR), max(lU, lD));
-      luma = clamp(luma + (luma - avgNbr) * 0.45, 0.0, 1.0);
+      luma = clamp(luma + (luma - avgNbr) * 0.32, 0.0, 1.0);
       vec2 grad = vec2(lR - lL, lD - lU);
       float edge = clamp(length(grad) * 3.2, 0.0, 1.0);
 
@@ -2907,11 +2912,12 @@
       vec3 tempTint = mix(vec3(1.10, 0.95, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
       spaceHue *= tempTint;
 
-      // Phase 3.27: ZERO center circular pulse/waveLight on the album — crisp unadulterated jacket artwork
+      // Phase 3.29: Soft-knee highlight protection (prevents blown-out white frames & faces)
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
-      float stageGain = mix(0.86, 0.86 + 0.28 * eyeCare, uStageLight) + uKickFlare * 0.10 * eyeCare;
+      float stageGain = mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + uKickFlare * 0.08 * eyeCare;
       mainCol.rgb *= stageGain;
-      reflCol.rgb *= mix(0.76, 0.76 + 0.38 * eyeCare, uStageLight) + uKickFlare * 0.20;
+      mainCol.rgb = mainCol.rgb / (1.0 + max(vec3(0.0), mainCol.rgb - 0.70) * 0.68);
+      reflCol.rgb *= mix(0.76, 0.76 + 0.32 * eyeCare, uStageLight) + uKickFlare * 0.18;
 
       // Phase 3.21: ZERO shader fog/smudge — pure #030304 OLED jet-black void (only specimen + obsidian mirror + crisp stardust)
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
@@ -3290,7 +3296,9 @@
         float coreJoin = 1.0 + isCoreBulge * exp(-rNorm * 2.4) * 0.34 * uModeW.x;
         layerSparkAdd = (armFlowEnv * 0.55 + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
           + (arcSweepAng * 0.38 * ringSpine + uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
-        flowAlphaMul = clamp(mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.78 + 0.22 * breathe) * (1.0 - vBokeh * 0.22), 0.0, 1.34);
+        float rawFlowA = mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.80 + 0.20 * breathe) * (1.0 - vBokeh * 0.20);
+        // Option E: Prune faint sub-threshold haze dust while lifting crisp starlight presence
+        flowAlphaMul = clamp(smoothstep(0.05, 0.18, rawFlowA) * rawFlowA * 1.18, 0.0, 1.42);
       } else {
         if (uPassMode > 1.5) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -3365,11 +3373,11 @@
       float chromaSizeBoost = mix(1.0, 1.08 + isFlash * 0.14 + edge * 0.08, isChroma);
       float sparkSizeBoost = 1.0 + vSpark * (0.48 + isChroma * 0.22);
       // Ultra-fine sand-grain sizing for spatial wind strata: sharpens density & keeps 240K at 60fps
-      float depthSizeMul = mix(0.88, 1.12, smoothstep(-0.45, 0.42, pos.z));
-      float spatialSizeScale = isSpatial > 0.5 ? ((0.54 + 0.24 * fract(seed * 73.1) + step(0.92, fract(seed * 91.73)) * 0.32) * depthSizeMul + vBokeh * 1.38) : 0.90;
-      float ptSize = baseSize * spatialSizeScale * (0.84 + 0.15 * invZ) * (1.0 + isFlash * (uBass * 0.22 + glint * 0.36 + vocalBreath * 0.16)) * chromaSizeBoost * sparkSizeBoost;
+      float depthSizeMul = mix(0.88, 1.16, smoothstep(-0.45, 0.42, pos.z));
+      float spatialSizeScale = isSpatial > 0.5 ? ((0.70 + 0.30 * fract(seed * 73.1) + step(0.90, fract(seed * 91.73)) * 0.42) * depthSizeMul + vBokeh * 1.35) : 0.90;
+      float ptSize = baseSize * spatialSizeScale * (0.86 + 0.16 * invZ) * (1.0 + isFlash * (uBass * 0.22 + glint * 0.36 + vocalBreath * 0.16)) * chromaSizeBoost * sparkSizeBoost;
       float maxPt = isSpatial > 0.5
-        ? mix(mix(2.05, 2.95, step(0.35, vSpark)), 5.8, vBokeh)
+        ? mix(mix(2.65, 3.75, step(0.30, vSpark)), 6.2, vBokeh)
         : mix(1.65 + isChroma * 0.25, 3.2 + isChroma * 0.45, max(isFlash, step(0.25, vSpark)));
       gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
 
@@ -3391,7 +3399,7 @@
       float pitchLumBias = clamp(1.0 + (uPitch - 0.48) * pos.y * 0.62, 0.72, 1.32);
       float vocalSoftBloom = 1.0 + vocalBreath * 0.24;
       float softAlphaScale = isVelvet > 0.5 ? 0.58 : (isSoftPalette > 0.5 ? 0.78 : 1.0);
-      float flowBoost = (isSpatial > 0.5 ? (1.42 + uSustain * 0.32) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
+      float flowBoost = (isSpatial > 0.5 ? (1.60 + uSustain * 0.34) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
       float alphaCap = isVelvet > 0.5 ? 0.68 : (isSoftPalette > 0.5 ? 0.82 : mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
       vLayer = layer;
@@ -3401,6 +3409,8 @@
 
   const POINT_FRAG = `
     precision mediump float;
+
+    uniform float uPassMode;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -3465,8 +3475,17 @@
       vec3 finalRgb = vChroma > 0.5
         ? (vColor * (1.16 + vGlint * 0.32 + vSpark * 0.38) + vec3(coreHot * chromaWhiteCore))
         : (vColor * (1.0 + vSpark * 0.32) + vec3(vGlint * 0.36 + coreHot * vSpark * 0.55));
-      float maxA = (vChroma > 0.5 || vSpark > 0.25) ? 0.98 : 0.86;
-      gl_FragColor = vec4(finalRgb, clamp(shape * vAlpha, 0.0, maxA));
+      float maxA = (vChroma > 0.5 || vSpark > 0.25) ? 0.98 : 0.88;
+      float outA = clamp(shape * vAlpha, 0.0, maxA);
+      // Option D: Subtle dark micro-rim on COMP foreground pass so particles pop vividly over pure white covers
+      if (uPassMode > 1.5 && vFlow > 0.5) {
+        float dRim = length(p);
+        float rimBand = smoothstep(0.50, 0.26, dRim) * (1.0 - smoothstep(0.30, 0.08, dRim));
+        float rimWeight = rimBand * 0.62 * (1.0 - vBokeh * 0.7);
+        finalRgb = mix(finalRgb, vec3(0.02, 0.025, 0.035), rimWeight * (1.0 - coreHot));
+        outA = clamp(max(outA, rimBand * vAlpha * 0.55), 0.0, 0.96);
+      }
+      gl_FragColor = vec4(finalRgb, outA);
     }
   `;
 
@@ -3495,9 +3514,23 @@
     gl.bindTexture(gl.TEXTURE_2D, reliefTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    const w = src.width || src.naturalWidth || 0;
+    const h = src.height || src.naturalHeight || 0;
+    const isWebGL2 = (typeof WebGL2RenderingContext !== 'undefined') && (gl instanceof WebGL2RenderingContext);
+    const isPow2 = (v) => v > 0 && (v & (v - 1)) === 0;
+    if (isWebGL2 || (isPow2(w) && isPow2(h))) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      const aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+      if (aniso) {
+        const maxA = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+        gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+      }
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
   }
 
   function initWebGL() {
@@ -3692,7 +3725,7 @@
   let currentDpr = 1, currentAspect = 1;
   function resizeCanvas() {
     if (!gl) return;
-    currentDpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    currentDpr = Math.min(window.devicePixelRatio || 1, 2.75);
     const w = Math.max(1, Math.floor(window.innerWidth * currentDpr));
     const h = Math.max(1, Math.floor(window.innerHeight * currentDpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
