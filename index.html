@@ -322,6 +322,39 @@
     box-shadow: 0 0 6px currentColor;
   }
 
+  .genre-bar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+  }
+
+  .genre-chip {
+    height: 25px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    background: var(--glass-fill);
+    color: var(--text-sub);
+    font-family: var(--font-tech);
+    font-size: 7.8px;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0.65px 0.65px 0 rgba(255, 255, 255, 0.20), inset -0.65px -0.65px 0 rgba(255, 255, 255, 0.05);
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .genre-chip.is-active {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.13) 0%, var(--caustic) 100%);
+    color: var(--accent-bright);
+    text-shadow: 0 0 7px var(--accent-soft);
+    box-shadow: inset 0.9px 0.9px 0 rgba(255, 255, 255, 0.44), inset -0.9px -0.9px 0 var(--accent-soft);
+  }
+
   .dial-panel {
     display: flex;
     align-items: center;
@@ -844,6 +877,14 @@
       </button>
     </div>
 
+    <div class="genre-bar" role="group" aria-label="Genre Expression Profile">
+      <button class="genre-chip is-active" type="button" data-genre-btn="0">AUTO</button>
+      <button class="genre-chip" type="button" data-genre-btn="1">CLASSIC</button>
+      <button class="genre-chip" type="button" data-genre-btn="2">BAND</button>
+      <button class="genre-chip" type="button" data-genre-btn="3">VOCAL</button>
+      <button class="genre-chip" type="button" data-genre-btn="4">ELEC</button>
+    </div>
+
     <div class="dial-panel">
       <div id="prism-dial" class="dial-ring" role="slider" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.82" aria-label="Parameter Jog Dial">
         <svg class="dial-arc-svg" viewBox="0 0 82 82" aria-hidden="true">
@@ -958,6 +999,7 @@
   const state = {
     preset: 0,
     motionMode: 0,
+    genreMode: 0,
     modeWeights: [1.0, 0.0, 0.0],
     tierIdx: 1,
     bgCut: true,
@@ -1044,6 +1086,8 @@
   const icoPause = document.getElementById('ico-pause');
   const btnSheet = document.getElementById('btn-sheet');
   const presetBtns = Array.from(document.querySelectorAll('[data-preset-btn]'));
+  const genreBtns = Array.from(document.querySelectorAll('[data-genre-btn]'));
+  const GENRE_NAMES = ['AUTO', 'CLASSIC', 'BAND', 'VOCAL', 'ELECTRO'];
   const dialRing = document.getElementById('prism-dial');
   const dialKnob = document.getElementById('dial-knob');
   const dialArcVal = document.getElementById('dial-arc-val');
@@ -1272,7 +1316,7 @@
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({
-          id: 'prefs', preset: state.preset, motionMode: state.motionMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode,
+          id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode,
           lum: state.lum, den: state.den, sen: state.sen,
           pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs
         });
@@ -1338,6 +1382,7 @@
     // Phase 3.19: Physical Momentum, Acoustic Suspension, 3D Orbital Shift & Air Tremor
     angularVel: 0.14, orbitPhase: 0.0, airViscosity: 0.18, tempoNorm: 0.35, geoExpand: 0.25, quietGlide: 0.0, timbrePiano: 0.25, timbreStrings: 0.25, timbreGuitar: 0.20, timbreDrums: 0.20,
     orbitMode: 0.30, orbitTilt: 0.22, orbitDir: 1.0, orbitDirTarget: 1.0, dirFlipCooldown: 0.0,
+    hammer: 0.0, instPitch: 0.5, prevInstPitch: 0.5, pitchVel: 0.0, ostinato: 0.0, lastHammerSec: -10.0, prevRawEnergy: 0.0, genreWeights: [0.25, 0.25, 0.25, 0.25],
     inhale: 0.0, gravity: 0.0, heatHaze: 0.0, shimmer: 0.0,
     // Phase 3.20: Kick 3-Point Impact, Vacuum Freeze, Dolly-Zoom FOV, Color Temp & Hall Afterglow
     kickFlare: 0.0, vacuumFreeze: 0.0, dollyFov: 0.0, colorTemp: 0.0, afterglow: 0.0
@@ -1932,10 +1977,43 @@
     const beatTorque = hasSignal
       ? (audioMetrics.beatPulse * 0.15 + audioMetrics.kickFlare * 0.20 + audioMetrics.snarePulse * 0.09) * (1.0 - audioMetrics.airViscosity * 0.68)
       : 0.0;
+    // Phase 3.32: Ultra-Agile Instant Hammer Strike (~10ms), Instant Pitch-Height & Ostinato Repetition Engine
+    const rawEnergyNow = hasSignal
+      ? (audioMetrics.bass * 0.24 + audioMetrics.mid * 0.40 + audioMetrics.treble * 0.36 + audioMetrics.onset * 0.55 + audioMetrics.pluck * 0.45 + audioMetrics.attackSlope * 0.42)
+      : 0.0;
+    const dEPos = Math.max(0.0, rawEnergyNow - audioMetrics.prevRawEnergy);
+    audioMetrics.prevRawEnergy = rawEnergyNow;
+    const rawHammer = hasSignal
+      ? Math.min(1.0, dEPos * 3.8 + audioMetrics.attackSlope * 0.56 + audioMetrics.pluck * 0.48 + audioMetrics.snarePulse * 0.34 + audioMetrics.onset * 0.26)
+      : 0.0;
+    const hRate = rawHammer > audioMetrics.hammer ? 38.0 : 11.5;
+    audioMetrics.hammer += (rawHammer - audioMetrics.hammer) * Math.min(1.0, dt * hRate);
+
+    const bandSum = Math.max(0.001, audioMetrics.bass + audioMetrics.mid + audioMetrics.treble);
+    const rawInstPitch = hasSignal
+      ? Math.max(0.0, Math.min(1.0, ((audioMetrics.treble * 1.0 + audioMetrics.mid * 0.52 + audioMetrics.bass * 0.06) / bandSum) * 0.62 + audioMetrics.pitch * 0.38))
+      : 0.5;
+    audioMetrics.prevInstPitch = audioMetrics.instPitch;
+    audioMetrics.instPitch += (rawInstPitch - audioMetrics.instPitch) * Math.min(1.0, dt * 18.0);
+    const rawPitchVel = hasSignal ? Math.max(-1.0, Math.min(1.0, ((audioMetrics.instPitch - audioMetrics.prevInstPitch) / Math.max(0.008, dt)) * 0.32)) : 0.0;
+    audioMetrics.pitchVel += (rawPitchVel - audioMetrics.pitchVel) * Math.min(1.0, dt * 14.0);
+
+    // Ostinato / Repetitive Phrase Architecture Accumulator (tracks rapid repeated hammer strikes / bowed motifs)
+    if (hasSignal && rawHammer > 0.22) {
+      const gap = elapsedSec - audioMetrics.lastHammerSec;
+      if (gap >= 0.055 && gap <= 0.68) {
+        audioMetrics.ostinato = Math.min(1.0, audioMetrics.ostinato + 0.11);
+      }
+      if (gap >= 0.055) audioMetrics.lastHammerSec = elapsedSec;
+    }
+    const ostDecay = hasSignal ? 0.17 : 0.55;
+    audioMetrics.ostinato = Math.max(0.0, audioMetrics.ostinato - dt * ostDecay);
+
+    // Phase 3.32: Unidirectional High-Speed Celestial Spin Range (0.12 quiet -> up to 2.35 rad/s fast crescendo)
     const rawTargetVel = hasSignal
-      ? ((0.068 + audioMetrics.climax * 0.22 + audioMetrics.rhythmLock * 0.12 + audioMetrics.turbulence * 0.12 + impulseAccel * 0.16) * cappedTempoMul + beatTorque) * (1.0 - audioMetrics.airViscosity * 0.86) * (mode === 2 ? 0.04 : 1.0)
-      : (mode === 2 ? 0.002 : 0.016);
-    const targetAngVel = Math.min(0.92, rawTargetVel);
+      ? ((0.14 + audioMetrics.climax * 0.48 + audioMetrics.rhythmLock * 0.28 + audioMetrics.turbulence * 0.26 + audioMetrics.ostinato * 0.62 + audioMetrics.hammer * 0.26 + impulseAccel * 0.34) * (0.85 + cappedTempoMul * 0.72) + beatTorque * 1.45) * (1.0 - audioMetrics.airViscosity * 0.58) * (mode === 2 ? 0.04 : 1.0)
+      : (mode === 2 ? 0.004 : 0.045);
+    const targetAngVel = Math.min(2.35, rawTargetVel);
     // Phase 3.25: Real-Time 4-Timbre Flow & Viscosity Engine (Piano, Strings, Guitar, Drums) — zero added latency
     const tTon = audioMetrics.tonality || 0.0;
     const tSus = audioMetrics.sustain || 0.0;
@@ -1971,14 +2049,29 @@
       : ((0.44 + audioMetrics.airViscosity * 1.15) / timbreInertia);
     audioMetrics.angularVel += (targetAngVel - audioMetrics.angularVel) * Math.min(1.0, dt * accelRate);
 
-    // Tidal orbital direction reversal on major phrasing turns (majestic, never jittery)
-    audioMetrics.dirFlipCooldown = Math.max(0.0, audioMetrics.dirFlipCooldown - dt);
-    if (bigImpact && audioMetrics.dirFlipCooldown <= 0.0) {
-      audioMetrics.orbitDirTarget = -audioMetrics.orbitDirTarget;
-      audioMetrics.dirFlipCooldown = 9.0;
+    // Phase 3.32: Permanent Unidirectional Celestial Spin (ZERO mid-song reversal!)
+    audioMetrics.orbitDirTarget = 1.0;
+    audioMetrics.orbitDir = 1.0;
+    audioMetrics.orbitPhase += dt * Math.max(0.04, audioMetrics.angularVel);
+
+    // Phase 3.32: Real-Time Genre Expression Profile Weights [Classic, Band, Vocal, Electro]
+    let gTgt = [0.25, 0.25, 0.25, 0.25];
+    if (state.genreMode === 1) gTgt = [1.0, 0.0, 0.0, 0.0];
+    else if (state.genreMode === 2) gTgt = [0.0, 1.0, 0.0, 0.0];
+    else if (state.genreMode === 3) gTgt = [0.0, 0.0, 1.0, 0.0];
+    else if (state.genreMode === 4) gTgt = [0.0, 0.0, 0.0, 1.0];
+    else if (hasSignal) {
+      const sClassic = Math.max(0.02, audioMetrics.timbrePiano * 0.95 + audioMetrics.timbreStrings * 0.92 + audioMetrics.ostinato * 0.55 + audioMetrics.tonality * 0.45 - audioMetrics.timbreDrums * 0.55);
+      const sBand    = Math.max(0.02, audioMetrics.timbreGuitar * 0.95 + audioMetrics.timbreDrums * 0.85 + audioMetrics.snarePulse * 0.50 + audioMetrics.mid * 0.25);
+      const sVocal   = Math.max(0.02, audioMetrics.vocal * 0.85 + audioMetrics.reverbTail * 0.78 + audioMetrics.silk * 0.65 - audioMetrics.timbreDrums * 0.45 - audioMetrics.ostinato * 0.22);
+      const sElectro = Math.max(0.02, audioMetrics.rhythmLock * 0.75 + audioMetrics.kickFlare * 0.75 + audioMetrics.treble * 0.45 + audioMetrics.turbulence * 0.40 - audioMetrics.timbreStrings * 0.42);
+      const gSum = sClassic + sBand + sVocal + sElectro;
+      gTgt = [sClassic / gSum, sBand / gSum, sVocal / gSum, sElectro / gSum];
     }
-    audioMetrics.orbitDir += (audioMetrics.orbitDirTarget - audioMetrics.orbitDir) * Math.min(1.0, dt * 0.65);
-    audioMetrics.orbitPhase += dt * audioMetrics.angularVel * audioMetrics.orbitDir;
+    const gRate = state.genreMode === 0 ? 1.6 : 6.0;
+    for (let gi = 0; gi < 4; gi++) {
+      audioMetrics.genreWeights[gi] += (gTgt[gi] - audioMetrics.genreWeights[gi]) * Math.min(1.0, dt * gRate);
+    }
 
     // 3D Orbital Mode: 0 = Thermal Rising Drift (piano/silk/high tonality) <-> 1 = Tilted Orbital Vortex (strings/rhythm/climax)
     const orbitModeTarget = hasSignal
@@ -2662,6 +2755,11 @@
     uniform vec3 uBgColor;
     uniform float uBgTol;
     uniform float uCutBg;
+    uniform vec4 uGenreW;
+    uniform float uHammer;
+    uniform float uInstPitch;
+    uniform float uPitchVel;
+    uniform float uOstinato;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
@@ -2780,18 +2878,20 @@
       vec2 grad = vec2(lR - lL, lD - lU);
       float edge = clamp(length(grad) * 3.4, 0.0, 1.0);
 
-      // Edge-only optical chromatic phase shift driven by live audio transients, drums, pluck & climax
+      // Phase 3.32: Genre-Aware Contour Optics + Instant Pitch-Height Hammer Strike Glint
+      // CLASSIC & VOCAL -> 0% RGB split (refined Ivory/Gold or Pearl specular edge); BAND & ELEC -> crisp RGB prism
       vec2 uvCentered = (uvP - 0.5) * 2.0;
       float edgeMask = smoothstep(0.08, 0.42, edge);
       float rimContour = smoothstep(0.62, 0.94, max(abs(uvCentered.x), abs(uvCentered.y)));
       float contourWeight = clamp(edgeMask * 0.94 + rimContour * 0.34, 0.0, 1.0);
-      float phaseEnergy = clamp(uOnset * 0.72 + uKick * 0.50 + uSnare * 0.58 + uPluck * 0.54 + uClimax * 0.46 + uBass * 0.24, 0.0, 1.55)
-        * (1.0 - uVacuumFreeze * 0.75) * (1.0 - uModeW.z * 0.85);
+      float stillAtten = (1.0 - uVacuumFreeze * 0.75) * (1.0 - uModeW.z * 0.85);
+      float phaseEnergy = clamp(uOnset * 0.68 + uKick * 0.48 + uSnare * 0.56 + uPluck * 0.52 + uHammer * 0.48 + uClimax * 0.44 + uBass * 0.22, 0.0, 1.55) * stillAtten;
+      float prismAllowed = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.22, 0.0, 1.22);
       vec2 panDir = normalize(vec2(0.84 + uDrumPan * 0.55 - uRot.y * 1.4, 0.26 + uRot.x * 1.1) + vec2(0.0001));
       vec2 edgeDir = length(grad) > 0.001 ? normalize(grad) : panDir;
       vec2 phaseDir = normalize(mix(panDir, edgeDir, 0.52));
       float presetPhaseScale = uPreset >= 4.5 ? 0.55 : (uPreset >= 3.5 ? 0.75 : 1.0);
-      float phaseMag = (0.0007 + phaseEnergy * 0.0092) * presetPhaseScale;
+      float phaseMag = (0.0006 + phaseEnergy * 0.0088) * presetPhaseScale * prismAllowed;
       vec2 phaseShift = phaseDir * phaseMag * contourWeight;
       vec3 prismRgb = vec3(
         texture2D(uTex, clamp(uvP + phaseShift, 0.0, 1.0)).r,
@@ -2799,8 +2899,17 @@
         texture2D(uTex, clamp(uvP - phaseShift, 0.0, 1.0)).b
       );
       vec3 prismDiff = abs(prismRgb - baseRgb);
-      vec3 rgb = mix(baseRgb, prismRgb, contourWeight * clamp(0.24 + phaseEnergy * 0.66, 0.0, 0.95));
-      rgb = clamp(rgb + prismDiff * (0.32 + phaseEnergy * 0.78) * contourWeight, 0.0, 1.15);
+      vec3 rgb = mix(baseRgb, prismRgb, contourWeight * clamp(0.24 + phaseEnergy * 0.64, 0.0, 0.95) * clamp(prismAllowed, 0.0, 1.0));
+      rgb = clamp(rgb + prismDiff * (0.30 + phaseEnergy * 0.72) * contourWeight * prismAllowed, 0.0, 1.15);
+
+      // Refined Classical Ivory-Gold Specular Rim & Vocal Pearl Breath + Instant Pitch-Height Hammer Focus
+      float noteY = 1.0 - uvP.y;
+      float pitchBand = exp(-pow((noteY - uInstPitch) * 3.8, 2.0));
+      float hammerFocus = uHammer * (0.28 + 0.72 * pitchBand) * contourWeight * stillAtten;
+      float classicSheen = (uGenreW.x * (0.14 + uOstinato * 0.34 + uClimax * 0.22) + hammerFocus * (0.55 + uGenreW.x * 0.45)) * contourWeight * stillAtten;
+      float vocalPearl = uGenreW.z * (0.08 + uVocal * 0.22 + uSustain * 0.14) * contourWeight * stillAtten;
+      vec3 ivoryGold = mix(vec3(1.00, 0.91, 0.74), vec3(0.92, 0.96, 1.00), uInstPitch);
+      rgb = clamp(rgb + ivoryGold * classicSheen * 0.42 + vec3(0.95, 0.97, 1.00) * vocalPearl * 0.30, 0.0, 1.16);
 
       float luma = getLuma(rgb) * texC.a;
       float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
@@ -2862,7 +2971,8 @@
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
 
       vec4 texC = texture2D(uTex, uv);
-      float reflPhaseMag = (0.0005 + (uBass * 0.38 + uDrumHit * 0.55 + uKick * 0.42 + uClimax * 0.30) * 0.0075) * (1.0 - uModeW.z * 0.85);
+      float reflPrismAllow = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.15, 0.0, 1.15);
+      float reflPhaseMag = (0.0005 + (uBass * 0.38 + uDrumHit * 0.55 + uKick * 0.42 + uClimax * 0.30) * 0.0075) * (1.0 - uModeW.z * 0.85) * reflPrismAllow;
       vec2 reflShift = vec2(reflPhaseMag, reflPhaseMag * 0.35);
       vec3 reflPrism = vec3(
         texture2D(uTex, clamp(uv + reflShift, 0.0, 1.0)).r,
@@ -3035,6 +3145,11 @@
     uniform float uQuietGlide;
     uniform float uBarAccent;
     uniform vec4 uTimbre;
+    uniform vec4 uGenreW;
+    uniform float uHammer;
+    uniform float uInstPitch;
+    uniform float uPitchVel;
+    uniform float uOstinato;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -3299,21 +3414,28 @@
         float stillKeep = step(0.88, h5);
         float stillVis = stillKeep * (0.28 + 0.22 * breathe + reflexEnergy * 0.22);
 
-        // - PULSE 4-layer galactic luminance + BarAccent downbeat depth + Guitar/Pluck knots + Snare spurs
-        float spineTight = 1.48 + uClimax * 0.62 + uBarAccent * 0.28;
+        // Phase 3.32: Instant Pitch-Height Focus + Hammer Strike Impulse + PitchVel Arpeggio Sweep + Ostinato Tension
+        float starHeight = clamp((pos.y + 0.62) / 1.42, 0.0, 1.0);
+        float pitchFocus = exp(-pow((starHeight - uInstPitch) * 3.4, 2.0));
+        float radialPitchFocus = exp(-pow((rNorm - uInstPitch) * 3.0, 2.0));
+        float instantNoteHit = uHammer * (0.55 * pitchFocus + 0.45 * radialPitchFocus);
+        float arpSweep = (0.5 + 0.5 * sin(rNorm * 9.0 - uTime * 5.2 * (uPitchVel >= 0.0 ? 1.0 : -1.0))) * abs(uPitchVel) * 0.42;
+
+        // - PULSE 4-layer galactic luminance + Ostinato tension + Instant Note Focus
+        float spineTight = 1.48 + uClimax * 0.58 + uBarAccent * 0.26 + uOstinato * 0.52;
         float armSpine = exp(-pow(gArm * spineTight, 2.0));
-        float layerWeight = isCoreBulge * 0.92 + isPrimaryArm * 1.0 + isSpurArm * (0.64 + uSnare * 0.34) + isClusterKnot * (1.12 + uPluck * 0.45 + tGuitar * 0.32);
-        float dustLaneFloor = 0.34 - uClimax * 0.07;
-        float starHighlight = isBrightStar * (0.28 + uSnare * 0.40 + tPiano * 0.24);
+        float layerWeight = isCoreBulge * 0.92 + isPrimaryArm * 1.0 + isSpurArm * (0.64 + uSnare * 0.34 + uOstinato * 0.22) + isClusterKnot * (1.12 + uPluck * 0.45 + tGuitar * 0.32 + uHammer * 0.38);
+        float dustLaneFloor = 0.34 - uClimax * 0.06 - uOstinato * 0.06;
+        float starHighlight = isBrightStar * (0.28 + uSnare * 0.38 + tPiano * 0.24 + instantNoteHit * 0.72);
         // Phase 3.27: Energy flows strictly along the spiral arms (never a circular ring radiating from album center)
         float armFlowEnv = pulseWaveEnv * (0.22 + 0.78 * armSpine) * (1.0 - isCoreBulge * 0.65);
-        float pulseGalGlow = (dustLaneFloor + armSpine * (0.58 + uClimax * 0.42 + uBarAccent * 0.22) + armFlowEnv * (0.95 + tPiano * 0.30) + uKickFlare * 0.32 * armSpine + starHighlight) * layerWeight;
+        float pulseGalGlow = (dustLaneFloor + armSpine * (0.58 + uClimax * 0.40 + uBarAccent * 0.20 + uOstinato * 0.28) + armFlowEnv * (0.95 + tPiano * 0.30) + (instantNoteHit * 0.85 + arpSweep) * (0.35 + 0.65 * armSpine) + uKickFlare * 0.30 * armSpine + starHighlight) * layerWeight;
         float pulseVis = (0.38 + reflexEnergy * 0.58 + uReverbTail * 0.12) * pulseGalGlow;
 
         // - ORBIT inner main ring + outer companion ring with circumferential sweeping arc glow on beats
         float ringSpine = exp(-pow(gRing * (1.75 + uBarAccent * 0.30), 2.0));
         float arcSweepAng = (uWavePhase >= 0.0) ? exp(-pow(sin((ringAng - uWavePhase * 6.2831853 * 0.5) * 0.5) * 3.2, 2.0)) * uWaveAmp : 0.0;
-        float orbitRingGlow = mix(0.68, 0.46 + uSnare * 0.32, isOuterRing) + ringSpine * (0.46 + uBarAccent * 0.18 + arcSweepAng * 0.62) + uClimax * 0.28 + uPluck * 0.18 * isBrightStar;
+        float orbitRingGlow = mix(0.68, 0.46 + uSnare * 0.32 + uOstinato * 0.24, isOuterRing) + ringSpine * (0.46 + uBarAccent * 0.18 + arcSweepAng * 0.62 + instantNoteHit * 0.68 + arpSweep * 0.5) + uClimax * 0.28 + (uPluck * 0.18 + instantNoteHit * 0.42) * isBrightStar;
         float orbitVis = (0.40 + reflexEnergy * 0.56 + uReverbTail * 0.10) * orbitRingGlow;
 
         float modeVis = pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z;
@@ -3324,8 +3446,8 @@
         float depthOcc = mix(0.72, 1.14, smoothstep(-0.45, 0.42, pos.z));
         // Option C: Soft stardust blend wrapping the core bulge smoothly into the album silhouette
         float coreJoin = 1.0 + isCoreBulge * exp(-rNorm * 2.4) * 0.34 * uModeW.x;
-        layerSparkAdd = (armFlowEnv * 0.55 + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
-          + (arcSweepAng * 0.38 * ringSpine + uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
+        layerSparkAdd = (armFlowEnv * 0.55 + instantNoteHit * 0.62 * armSpine + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
+          + (arcSweepAng * 0.38 * ringSpine + instantNoteHit * 0.52 * ringSpine + uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
         float rawFlowA = mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.80 + 0.20 * breathe) * (1.0 - vBokeh * 0.20);
         // Option E: Prune faint sub-threshold haze dust while lifting crisp starlight presence
         flowAlphaMul = clamp(smoothstep(0.05, 0.18, rawFlowA) * rawFlowA * 1.18, 0.0, 1.42);
@@ -3625,7 +3747,12 @@
       uAfterglow: gl.getUniformLocation(reliefProg, 'uAfterglow'),
       uCompMode: gl.getUniformLocation(reliefProg, 'uCompMode'),
       uCompColor: gl.getUniformLocation(reliefProg, 'uCompColor'),
-      uModeW: gl.getUniformLocation(reliefProg, 'uModeW')
+      uModeW: gl.getUniformLocation(reliefProg, 'uModeW'),
+      uGenreW: gl.getUniformLocation(reliefProg, 'uGenreW'),
+      uHammer: gl.getUniformLocation(reliefProg, 'uHammer'),
+      uInstPitch: gl.getUniformLocation(reliefProg, 'uInstPitch'),
+      uPitchVel: gl.getUniformLocation(reliefProg, 'uPitchVel'),
+      uOstinato: gl.getUniformLocation(reliefProg, 'uOstinato')
     };
 
     pLocs = {
@@ -3701,7 +3828,12 @@
       uGeoExpand: gl.getUniformLocation(pointProg, 'uGeoExpand'),
       uQuietGlide: gl.getUniformLocation(pointProg, 'uQuietGlide'),
       uBarAccent: gl.getUniformLocation(pointProg, 'uBarAccent'),
-      uTimbre: gl.getUniformLocation(pointProg, 'uTimbre')
+      uTimbre: gl.getUniformLocation(pointProg, 'uTimbre'),
+      uGenreW: gl.getUniformLocation(pointProg, 'uGenreW'),
+      uHammer: gl.getUniformLocation(pointProg, 'uHammer'),
+      uInstPitch: gl.getUniformLocation(pointProg, 'uInstPitch'),
+      uPitchVel: gl.getUniformLocation(pointProg, 'uPitchVel'),
+      uOstinato: gl.getUniformLocation(pointProg, 'uOstinato')
     };
 
     quadVbo = gl.createBuffer();
@@ -3893,6 +4025,11 @@
       gl.uniform1f(pLocs.uQuietGlide, audioMetrics.quietGlide);
       gl.uniform1f(pLocs.uBarAccent, audioMetrics.barAccent);
       gl.uniform4f(pLocs.uTimbre, audioMetrics.timbrePiano, audioMetrics.timbreStrings, audioMetrics.timbreGuitar, audioMetrics.timbreDrums);
+      gl.uniform4f(pLocs.uGenreW, audioMetrics.genreWeights[0], audioMetrics.genreWeights[1], audioMetrics.genreWeights[2], audioMetrics.genreWeights[3]);
+      gl.uniform1f(pLocs.uHammer, audioMetrics.hammer);
+      gl.uniform1f(pLocs.uInstPitch, audioMetrics.instPitch);
+      gl.uniform1f(pLocs.uPitchVel, audioMetrics.pitchVel);
+      gl.uniform1f(pLocs.uOstinato, audioMetrics.ostinato);
     };
 
     // Phase 3.31 True 3D Draw Order:
@@ -3957,6 +4094,11 @@
     gl.uniform1f(rLocs.uCompMode, state.compMode ? 1.0 : 0.0);
     gl.uniform3f(rLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
     gl.uniform3f(rLocs.uModeW, state.modeWeights[0], state.modeWeights[1], state.modeWeights[2]);
+    gl.uniform4f(rLocs.uGenreW, audioMetrics.genreWeights[0], audioMetrics.genreWeights[1], audioMetrics.genreWeights[2], audioMetrics.genreWeights[3]);
+    gl.uniform1f(rLocs.uHammer, audioMetrics.hammer);
+    gl.uniform1f(rLocs.uInstPitch, audioMetrics.instPitch);
+    gl.uniform1f(rLocs.uPitchVel, audioMetrics.pitchVel);
+    gl.uniform1f(rLocs.uOstinato, audioMetrics.ostinato);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     // Pass 3: Foreground 18% Stardust Sweep (IN FRONT of album edges with central clearance window)
@@ -4037,6 +4179,9 @@
 
     presetBtns.forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.presetBtn) === state.preset);
+    });
+    genreBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.genreBtn) === state.genreMode);
     });
 
     modeVals.lum.textContent = state.lum.toFixed(2);
@@ -4672,6 +4817,16 @@
     });
   });
 
+  genreBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic(6);
+      state.genreMode = Number(btn.dataset.genreBtn);
+      syncUIState();
+      showToast('PROFILE · ' + GENRE_NAMES[state.genreMode]);
+      savePrefsToIDB();
+    });
+  });
+
   ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => {
     modeBtns[m].addEventListener('click', () => {
       haptic(6);
@@ -4742,6 +4897,7 @@
       const prefs = await loadPrefsFromIDB();
       if (prefs) {
         if (typeof prefs.preset === 'number') state.preset = prefs.preset % PRESET_NAMES.length;
+        if (typeof prefs.genreMode === 'number') state.genreMode = Math.max(0, Math.min(4, prefs.genreMode | 0));
         if (typeof prefs.motionMode === 'number') {
           state.motionMode = prefs.motionMode % MOTION_MODES.length;
           state.modeWeights = [state.motionMode === 0 ? 1 : 0, state.motionMode === 1 ? 1 : 0, state.motionMode === 2 ? 1 : 0];
