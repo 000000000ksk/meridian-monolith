@@ -2758,26 +2758,18 @@
 
       if (uvP.x < 0.0 || uvP.x > 1.0 || uvP.y < 0.0 || uvP.y > 1.0) return vec4(0.0);
 
-      // Phase 3.29: Ultra-clean minimal dispersion + CAS-style RGB crisp sharpening for print-sharp artwork
-      float chromaDispScale = (uPreset >= 2.5) ? (0.35 + uClimax * 0.45) : 0.75;
-      vec2 disp = (tiltShift * 0.012 + vec2(0.00032, 0.00018)) * (1.0 + uOnset * 0.45) * chromaDispScale;
+      // Phase 3.31: Print-sharp CAS base + Edge-Only Acoustic Chromatic Phase-Shift Contours
+      // Flat areas (faces/fills) stay 100% crisp & unshifted; contours split optically with audio energy
       vec4 texC = texture2D(uTex, uvP);
-      vec3 rgb = vec3(
-        texture2D(uTex, clamp(uvP + disp, 0.0, 1.0)).r,
-        texC.g,
-        texture2D(uTex, clamp(uvP - disp, 0.0, 1.0)).b
-      );
       vec2 px = vec2(0.00105);
       vec3 cL = texture2D(uTex, clamp(uvP - vec2(px.x, 0.0), 0.0, 1.0)).rgb;
       vec3 cR = texture2D(uTex, clamp(uvP + vec2(px.x, 0.0), 0.0, 1.0)).rgb;
       vec3 cU = texture2D(uTex, clamp(uvP - vec2(0.0, px.y), 0.0, 1.0)).rgb;
       vec3 cD = texture2D(uTex, clamp(uvP + vec2(0.0, px.y), 0.0, 1.0)).rgb;
-      vec3 loRgb = min(rgb, min(min(cL, cR), min(cU, cD)));
-      vec3 hiRgb = max(rgb, max(max(cL, cR), max(cU, cD)));
+      vec3 loRgb = min(texC.rgb, min(min(cL, cR), min(cU, cD)));
+      vec3 hiRgb = max(texC.rgb, max(max(cL, cR), max(cU, cD)));
       vec3 avgRgb = (cL + cR + cU + cD) * 0.25;
-      rgb = clamp(rgb + (rgb - avgRgb) * 0.42, max(vec3(0.0), loRgb - 0.04), min(vec3(1.0), hiRgb + 0.04));
-      float luma = getLuma(rgb) * texC.a;
-      float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
+      vec3 baseRgb = clamp(texC.rgb + (texC.rgb - avgRgb) * 0.42, max(vec3(0.0), loRgb - 0.04), min(vec3(1.0), hiRgb + 0.04));
 
       float lL = getLuma(cL);
       float lR = getLuma(cR);
@@ -2785,9 +2777,34 @@
       float lD = getLuma(cD);
       float avgNbr = (lL + lR + lU + lD) * 0.25;
       float maxNbr = max(max(lL, lR), max(lU, lD));
-      luma = clamp(luma + (luma - avgNbr) * 0.32, 0.0, 1.0);
       vec2 grad = vec2(lR - lL, lD - lU);
-      float edge = clamp(length(grad) * 3.2, 0.0, 1.0);
+      float edge = clamp(length(grad) * 3.4, 0.0, 1.0);
+
+      // Edge-only optical chromatic phase shift driven by live audio transients, drums, pluck & climax
+      vec2 uvCentered = (uvP - 0.5) * 2.0;
+      float edgeMask = smoothstep(0.08, 0.42, edge);
+      float rimContour = smoothstep(0.62, 0.94, max(abs(uvCentered.x), abs(uvCentered.y)));
+      float contourWeight = clamp(edgeMask * 0.94 + rimContour * 0.34, 0.0, 1.0);
+      float phaseEnergy = clamp(uOnset * 0.72 + uKick * 0.50 + uSnare * 0.58 + uPluck * 0.54 + uClimax * 0.46 + uBass * 0.24, 0.0, 1.55)
+        * (1.0 - uVacuumFreeze * 0.75) * (1.0 - uModeW.z * 0.85);
+      vec2 panDir = normalize(vec2(0.84 + uDrumPan * 0.55 - uRot.y * 1.4, 0.26 + uRot.x * 1.1) + vec2(0.0001));
+      vec2 edgeDir = length(grad) > 0.001 ? normalize(grad) : panDir;
+      vec2 phaseDir = normalize(mix(panDir, edgeDir, 0.52));
+      float presetPhaseScale = uPreset >= 4.5 ? 0.55 : (uPreset >= 3.5 ? 0.75 : 1.0);
+      float phaseMag = (0.0007 + phaseEnergy * 0.0092) * presetPhaseScale;
+      vec2 phaseShift = phaseDir * phaseMag * contourWeight;
+      vec3 prismRgb = vec3(
+        texture2D(uTex, clamp(uvP + phaseShift, 0.0, 1.0)).r,
+        baseRgb.g,
+        texture2D(uTex, clamp(uvP - phaseShift, 0.0, 1.0)).b
+      );
+      vec3 prismDiff = abs(prismRgb - baseRgb);
+      vec3 rgb = mix(baseRgb, prismRgb, contourWeight * clamp(0.24 + phaseEnergy * 0.66, 0.0, 0.95));
+      rgb = clamp(rgb + prismDiff * (0.32 + phaseEnergy * 0.78) * contourWeight, 0.0, 1.15);
+
+      float luma = getLuma(rgb) * texC.a;
+      float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
+      luma = clamp(luma + (luma - avgNbr) * 0.28, 0.0, 1.0);
 
       // Clean outer bokeh/studio background cut -> pure OLED black, while preserving dark stripes inside subject
       float structFloor = max(luma, maxNbr * 0.68);
@@ -2831,8 +2848,9 @@
       float stria = 0.988 + 0.012 * sin(uvP.y * 240.0 + uvP.x * 16.0);
       graded *= stria;
 
-      float alpha = darkMask * bgMask * softFrameFade * transMask * (0.44 + luma * 0.38 + edge * 0.18) * (0.48 + uLum * 0.62);
-      alpha = clamp(alpha, 0.0, 0.90);
+      float solidCore = smoothstep(0.06, 0.35, softFrameFade) * darkMask * bgMask * transMask;
+      float alpha = darkMask * bgMask * softFrameFade * transMask * (0.68 + luma * 0.26 + edge * 0.14) * (0.62 + uLum * 0.48);
+      alpha = clamp(max(alpha, solidCore * 0.96), 0.0, 0.985);
       return vec4(graded * alpha, alpha);
     }
 
@@ -2844,7 +2862,16 @@
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
 
       vec4 texC = texture2D(uTex, uv);
-      float luma = getLuma(texC.rgb) * texC.a;
+      float reflPhaseMag = (0.0005 + (uBass * 0.38 + uDrumHit * 0.55 + uKick * 0.42 + uClimax * 0.30) * 0.0075) * (1.0 - uModeW.z * 0.85);
+      vec2 reflShift = vec2(reflPhaseMag, reflPhaseMag * 0.35);
+      vec3 reflPrism = vec3(
+        texture2D(uTex, clamp(uv + reflShift, 0.0, 1.0)).r,
+        texC.g,
+        texture2D(uTex, clamp(uv - reflShift, 0.0, 1.0)).b
+      );
+      float reflEdge = clamp(length(reflPrism - texC.rgb) * 2.8, 0.0, 1.0);
+      vec3 reflRgb = mix(texC.rgb, reflPrism, smoothstep(0.06, 0.38, reflEdge) * 0.82);
+      float luma = getLuma(reflRgb) * texC.a;
       float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
       float darkMask = smoothstep(0.05, 0.16, luma);
       float bgDist = length(texC.rgb - uBgColor);
@@ -2855,7 +2882,7 @@
       vec2 q = abs(uvRC) - vec2(0.80 + rWave);
       float softFrameFade = 1.0 - smoothstep(0.01, 0.22, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
 
-      vec3 graded = gradeGem(texC.rgb, luma, p, 0.0, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
+      vec3 graded = gradeGem(reflRgb, luma, p, reflEdge * 0.45, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
       float lowPitchBoost = 1.0 + max(0.0, 0.55 - uPitch) * 0.55;
       float reflGain = (uPreset >= 2.5 ? 0.52 : 0.42) * lowPitchBoost;
       float alpha = darkMask * bgMask * softFrameFade * (0.34 + luma * 0.34) * (0.48 + uLum * 0.62) * reflGain;
@@ -3102,9 +3129,8 @@
         colData = aColTo;
       }
 
-      // Phase 3.25: Ultra-High-Density Galactic Starfield Allocation
-      // Zero bottom horizontal lines; mirror floor stays serene. 44% Crisp Specimen Core | 56% Galactic Stardust Field
-      float isSpatial = step(0.44, seed);
+      // Phase 3.31: 100% Pure Spatial Galactic & Orbital Stardust (ZERO noisy shifted jacket-copy dots on artwork!)
+      float isSpatial = 1.0;
       float flowAlphaMul = 1.0;
       float layerSparkAdd = 0.0;
       float vocalBreath = uVocal * uSustain;
@@ -3122,8 +3148,8 @@
         float h5 = fract(seed * 53.91 + h2 * 0.3819660);
         float h6 = fract(seed * 91.73 + h3 * 0.7548776);
 
-        // Depth role: Foreground Pass (<0.30) vs Mid/Back Sculpture (>=0.30)
-        float isFore = 1.0 - step(0.30, h4);
+        // Phase 3.31: 82% Back-Layer 3D Sculpture (drawn BEHIND album) | 18% Foreground Sweep (drawn IN FRONT with center clearance)
+        float isFore = 1.0 - step(0.18, h4);
         float isBrightStar = step(0.92, h6);
 
         // Two-pass culling when COMP mode separates Foreground normal-alpha particles over bright covers
@@ -3270,7 +3296,7 @@
 
         // Mode-specific visibility (fast reflex on light/glints, zero flicker!):
         // - STILL keeps ~18% of 56% (~10% total) so contour stays whisper-quiet
-        float stillKeep = step(0.82, h5);
+        float stillKeep = step(0.88, h5);
         float stillVis = stillKeep * (0.28 + 0.22 * breathe + reflexEnergy * 0.22);
 
         // - PULSE 4-layer galactic luminance + BarAccent downbeat depth + Guitar/Pluck knots + Snare spurs
@@ -3291,7 +3317,9 @@
         float orbitVis = (0.40 + reflexEnergy * 0.56 + uReverbTail * 0.10) * orbitRingGlow;
 
         float modeVis = pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z;
-        float foreTrans = mix(1.0, mix(0.64 + uClimax * 0.16, 0.92, uCompMode), isFore);
+        // Option B: Central album clearance window on foreground pass (faces & center stay readable; edges & outer void shine 100%)
+        float centerClear = mix(0.20, 1.0, smoothstep(0.22, 0.68, distC));
+        float foreTrans = mix(1.0, mix(0.66 + uClimax * 0.14, 0.92, uCompMode) * centerClear, isFore);
         // Option B: 3D Front/Back depth occlusion gradient (particles wrapping behind the album soften cleanly)
         float depthOcc = mix(0.72, 1.14, smoothstep(-0.45, 0.42, pos.z));
         // Option C: Soft stardust blend wrapping the core bulge smoothly into the album silhouette
@@ -3401,7 +3429,7 @@
       float pitchLumBias = clamp(1.0 + (uPitch - 0.48) * pos.y * 0.62, 0.72, 1.32);
       float vocalSoftBloom = 1.0 + vocalBreath * 0.24;
       float softAlphaScale = isVelvet > 0.5 ? 0.58 : (isSoftPalette > 0.5 ? 0.78 : 1.0);
-      float flowBoost = (isSpatial > 0.5 ? (1.60 + uSustain * 0.34) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
+      float flowBoost = (isSpatial > 0.5 ? (1.38 + uSustain * 0.30) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
       float alphaCap = isVelvet > 0.5 ? 0.68 : (isSoftPalette > 0.5 ? 0.82 : mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
       vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
       vLayer = layer;
@@ -3413,6 +3441,7 @@
     precision highp float;
 
     uniform float uPassMode;
+    uniform float uCompMode;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -3480,7 +3509,7 @@
       float maxA = (vChroma > 0.5 || vSpark > 0.25) ? 0.98 : 0.88;
       float outA = clamp(shape * vAlpha, 0.0, maxA);
       // Option D: Subtle dark micro-rim on COMP foreground pass so particles pop vividly over pure white covers
-      if (uPassMode > 1.5 && vFlow > 0.5) {
+      if (uPassMode > 1.5 && uCompMode > 0.5 && vFlow > 0.5) {
         float dRim = length(p);
         float rimBand = smoothstep(0.50, 0.26, dRim) * (1.0 - smoothstep(0.30, 0.08, dRim));
         float rimWeight = rimBand * 0.62 * (1.0 - vBokeh * 0.7);
@@ -3785,65 +3814,11 @@
     if (!gl || !reliefProg || !pointProg) return;
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    gl.useProgram(reliefProg);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    bindAttr(quadVbo, rLocs.aQuad, 2);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, reliefTex);
-    gl.uniform1i(rLocs.uTex, 0);
-    gl.uniform1f(rLocs.uTime, elapsedSec);
-    gl.uniform1f(rLocs.uTransition, state.transition);
-    gl.uniform1f(rLocs.uAspect, currentAspect);
-    gl.uniform1f(rLocs.uTexAspect, state.texAspect);
     const dynZoom = state.zoom * (1.0 + audioMetrics.impactZoom);
-    gl.uniform2f(rLocs.uRot, state.rotX, state.rotY);
-    gl.uniform1f(rLocs.uZoom, dynZoom);
-    gl.uniform1f(rLocs.uBass, audioMetrics.bass);
-    gl.uniform1f(rLocs.uMid, audioMetrics.mid);
-    gl.uniform1f(rLocs.uOnset, audioMetrics.onset);
-    gl.uniform1f(rLocs.uLum, state.lum);
-    gl.uniform1f(rLocs.uPreset, state.preset);
-    gl.uniform3f(rLocs.uBgColor, state.bgColor[0], state.bgColor[1], state.bgColor[2]);
-    gl.uniform1f(rLocs.uBgTol, state.bgTol);
-    gl.uniform1f(rLocs.uCutBg, (state.bgCut && state.hasUniformBg) ? 1.0 : 0.0);
-    gl.uniform1f(rLocs.uMotion, state.motionMode);
-    gl.uniform1f(rLocs.uShock, audioMetrics.shock);
-    gl.uniform1f(rLocs.uDyn, audioMetrics.relPeak);
-    gl.uniform1f(rLocs.uClimax, audioMetrics.climax);
-    gl.uniform3f(rLocs.uAuraColor, state.auraColor[0], state.auraColor[1], state.auraColor[2]);
-    gl.uniform1f(rLocs.uPitch, audioMetrics.pitch);
-    gl.uniform1f(rLocs.uVocal, audioMetrics.vocal);
-    gl.uniform1f(rLocs.uSustain, audioMetrics.sustain);
-    gl.uniform1f(rLocs.uDrumPan, audioMetrics.drumPan);
-    gl.uniform1f(rLocs.uDrumHit, audioMetrics.drumHit);
-    gl.uniform1f(rLocs.uStageLight, audioMetrics.stageLight);
-    gl.uniform1f(rLocs.uTreble, audioMetrics.treble);
-    gl.uniform1f(rLocs.uSilk, audioMetrics.silk);
-    gl.uniform1f(rLocs.uAttackSlope, audioMetrics.attackSlope);
-    gl.uniform1f(rLocs.uPluck, audioMetrics.pluck);
-    gl.uniform1f(rLocs.uKick, audioMetrics.kickPulse);
-    gl.uniform1f(rLocs.uSnare, audioMetrics.snarePulse);
-    gl.uniform1f(rLocs.uBeatClock, audioMetrics.beatClock);
-    gl.uniform1f(rLocs.uWavePhase, audioMetrics.wavePhase);
-    gl.uniform1f(rLocs.uWaveAmp, audioMetrics.waveAmp);
-    gl.uniform1f(rLocs.uOrbitPhase, audioMetrics.orbitPhase);
-    gl.uniform1f(rLocs.uOrbitMode, audioMetrics.orbitMode);
-    gl.uniform1f(rLocs.uHeatHaze, audioMetrics.heatHaze);
     const compRgb = computeSplitCompColor(state.auraColor);
-    gl.uniform1f(rLocs.uInhale, audioMetrics.inhale);
-    gl.uniform1f(rLocs.uGravity, audioMetrics.gravity);
-    gl.uniform1f(rLocs.uKickFlare, audioMetrics.kickFlare);
-    gl.uniform1f(rLocs.uVacuumFreeze, audioMetrics.vacuumFreeze);
-    gl.uniform1f(rLocs.uColorTemp, audioMetrics.colorTemp);
-    gl.uniform1f(rLocs.uAfterglow, audioMetrics.afterglow);
-    gl.uniform1f(rLocs.uCompMode, state.compMode ? 1.0 : 0.0);
-    gl.uniform3f(rLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
-    gl.uniform3f(rLocs.uModeW, state.modeWeights[0], state.modeWeights[1], state.modeWeights[2]);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    if (activePointCount > 0) {
+    const bindPointPass = () => {
       gl.useProgram(pointProg);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       bindAttr(vbos.posFrom, pLocs.aPosFrom, 3);
       bindAttr(vbos.posTo, pLocs.aPosTo, 3);
       bindAttr(vbos.colFrom, pLocs.aColFrom, 4);
@@ -3918,20 +3893,78 @@
       gl.uniform1f(pLocs.uQuietGlide, audioMetrics.quietGlide);
       gl.uniform1f(pLocs.uBarAccent, audioMetrics.barAccent);
       gl.uniform4f(pLocs.uTimbre, audioMetrics.timbrePiano, audioMetrics.timbreStrings, audioMetrics.timbreGuitar, audioMetrics.timbreDrums);
-      if (state.compMode) {
-        // Pass 1: Core + Mid + Deep (Additive glow)
-        gl.uniform1f(pLocs.uPassMode, 1.0);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-        gl.drawArrays(gl.POINTS, 0, activePointCount);
-        // Pass 2: Foreground Veil (Normal alpha blend so complementary particles stay vivid over bright white/yellow covers!)
-        gl.uniform1f(pLocs.uPassMode, 2.0);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.drawArrays(gl.POINTS, 0, activePointCount);
-      } else {
-        gl.uniform1f(pLocs.uPassMode, 0.0);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-        gl.drawArrays(gl.POINTS, 0, activePointCount);
-      }
+    };
+
+    // Phase 3.31 True 3D Draw Order:
+    // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
+    if (activePointCount > 0) {
+      bindPointPass();
+      gl.uniform1f(pLocs.uPassMode, 1.0);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.drawArrays(gl.POINTS, 0, activePointCount);
+    }
+
+    // Pass 2: Crisp Album Specimen + Edge-Only Chromatic Phase-Shift Contours + Obsidian Mirror
+    gl.useProgram(reliefProg);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    bindAttr(quadVbo, rLocs.aQuad, 2);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, reliefTex);
+    gl.uniform1i(rLocs.uTex, 0);
+    gl.uniform1f(rLocs.uTime, elapsedSec);
+    gl.uniform1f(rLocs.uTransition, state.transition);
+    gl.uniform1f(rLocs.uAspect, currentAspect);
+    gl.uniform1f(rLocs.uTexAspect, state.texAspect);
+    gl.uniform2f(rLocs.uRot, state.rotX, state.rotY);
+    gl.uniform1f(rLocs.uZoom, dynZoom);
+    gl.uniform1f(rLocs.uBass, audioMetrics.bass);
+    gl.uniform1f(rLocs.uMid, audioMetrics.mid);
+    gl.uniform1f(rLocs.uOnset, audioMetrics.onset);
+    gl.uniform1f(rLocs.uLum, state.lum);
+    gl.uniform1f(rLocs.uPreset, state.preset);
+    gl.uniform3f(rLocs.uBgColor, state.bgColor[0], state.bgColor[1], state.bgColor[2]);
+    gl.uniform1f(rLocs.uBgTol, state.bgTol);
+    gl.uniform1f(rLocs.uCutBg, (state.bgCut && state.hasUniformBg) ? 1.0 : 0.0);
+    gl.uniform1f(rLocs.uMotion, state.motionMode);
+    gl.uniform1f(rLocs.uShock, audioMetrics.shock);
+    gl.uniform1f(rLocs.uDyn, audioMetrics.relPeak);
+    gl.uniform1f(rLocs.uClimax, audioMetrics.climax);
+    gl.uniform3f(rLocs.uAuraColor, state.auraColor[0], state.auraColor[1], state.auraColor[2]);
+    gl.uniform1f(rLocs.uPitch, audioMetrics.pitch);
+    gl.uniform1f(rLocs.uVocal, audioMetrics.vocal);
+    gl.uniform1f(rLocs.uSustain, audioMetrics.sustain);
+    gl.uniform1f(rLocs.uDrumPan, audioMetrics.drumPan);
+    gl.uniform1f(rLocs.uDrumHit, audioMetrics.drumHit);
+    gl.uniform1f(rLocs.uStageLight, audioMetrics.stageLight);
+    gl.uniform1f(rLocs.uTreble, audioMetrics.treble);
+    gl.uniform1f(rLocs.uSilk, audioMetrics.silk);
+    gl.uniform1f(rLocs.uAttackSlope, audioMetrics.attackSlope);
+    gl.uniform1f(rLocs.uPluck, audioMetrics.pluck);
+    gl.uniform1f(rLocs.uKick, audioMetrics.kickPulse);
+    gl.uniform1f(rLocs.uSnare, audioMetrics.snarePulse);
+    gl.uniform1f(rLocs.uBeatClock, audioMetrics.beatClock);
+    gl.uniform1f(rLocs.uWavePhase, audioMetrics.wavePhase);
+    gl.uniform1f(rLocs.uWaveAmp, audioMetrics.waveAmp);
+    gl.uniform1f(rLocs.uOrbitPhase, audioMetrics.orbitPhase);
+    gl.uniform1f(rLocs.uOrbitMode, audioMetrics.orbitMode);
+    gl.uniform1f(rLocs.uHeatHaze, audioMetrics.heatHaze);
+    gl.uniform1f(rLocs.uInhale, audioMetrics.inhale);
+    gl.uniform1f(rLocs.uGravity, audioMetrics.gravity);
+    gl.uniform1f(rLocs.uKickFlare, audioMetrics.kickFlare);
+    gl.uniform1f(rLocs.uVacuumFreeze, audioMetrics.vacuumFreeze);
+    gl.uniform1f(rLocs.uColorTemp, audioMetrics.colorTemp);
+    gl.uniform1f(rLocs.uAfterglow, audioMetrics.afterglow);
+    gl.uniform1f(rLocs.uCompMode, state.compMode ? 1.0 : 0.0);
+    gl.uniform3f(rLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
+    gl.uniform3f(rLocs.uModeW, state.modeWeights[0], state.modeWeights[1], state.modeWeights[2]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Pass 3: Foreground 18% Stardust Sweep (IN FRONT of album edges with central clearance window)
+    if (activePointCount > 0) {
+      bindPointPass();
+      gl.uniform1f(pLocs.uPassMode, 2.0);
+      gl.blendFunc(gl.SRC_ALPHA, state.compMode ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
+      gl.drawArrays(gl.POINTS, 0, activePointCount);
     }
   }
 
