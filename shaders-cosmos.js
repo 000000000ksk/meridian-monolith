@@ -246,55 +246,60 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         pos = pulsePos * uModeW.x + orbitPos * uModeW.y + stillPos * uModeW.z;
         float quietDim = 1.0 - uQuietGlide * 0.22;
 
-        // Phase 3.36: Instant Photonic Sound-Cluster Condensation (18% dedicated condensers + 82% local field ignition)
-        float isEvStar = step(0.82, h4);
+        // Phase 3.37: Zero-Warp In-Place Photonic Bloom Clusters (7% invisible-until-triggered + 93% pure unperturbed cosmos)
+        float isEvStar = step(0.93, h4);
         float evSlotId = floor(fract(h5 * 13.73) * 6.0);
         float evClusterBoost = 0.0;
         float evSparkBoost = 0.0;
+        float evSelfAlpha = 0.0;
         if (uVisStrength > 0.02) {
           float clPhi = acos(clamp(h2 * 2.0 - 1.0, -1.0, 1.0));
-          float clTheta = h1 * 6.2831853 + uTime * 1.4;
-          float clRadFrac = pow(h3, 1.55); // Dense incandescent center fading organically outward
-          vec3 clUnit = vec3(sin(clPhi) * cos(clTheta), cos(clPhi), sin(clPhi) * sin(clTheta) * 0.65);
+          float clTheta = h1 * 6.2831853 + uTime * 0.35;
+          float clRadFrac = pow(h3, 1.65); // Dense luminous core blooming gently outward
+          vec3 clUnit = vec3(sin(clPhi) * cos(clTheta), cos(clPhi), sin(clPhi) * sin(clTheta) * 0.55);
           for (int ei = 0; ei < 6; ei++) {
             vec4 eM = uEvMeta[ei];
             float eInt = eM.x * uVisStrength;
-            if (eInt > 0.015) {
+            if (eInt > 0.008) {
               vec4 eP = uEvPos[ei];
               float eType = eM.z;
-              // Musical color signature per sound class (Warm Kick / Ivory Snare / Silver-Cyan Hat / Pitch-Grad Pluck / Pearl Vocal)
-              vec3 eCol = (eType < 0.5) ? vec3(1.18, 0.94, 0.68)
-                : (eType < 1.5) ? vec3(1.16, 1.14, 1.10)
-                : (eType < 2.5) ? vec3(0.90, 1.08, 1.24)
-                : (eType < 3.5) ? mix(vec3(1.12, 0.90, 0.72), vec3(0.84, 1.02, 1.24), eM.w)
-                : vec3(1.06, 1.02, 1.14);
-              if (isEvStar > 0.5 && abs(evSlotId - float(ei)) < 0.5) {
-                float pull = clamp(eInt * 0.96, 0.0, 0.94);
-                float spread = eP.w * (0.48 + eM.y * 0.62) * (eType > 1.5 && eType < 2.5 ? 0.72 : 1.0);
-                vec3 targetCl = eP.xyz + clUnit * (clRadFrac * spread);
-                pos = mix(pos, targetCl, pull);
-                float coreHotC = exp(-clRadFrac * 2.6);
-                evClusterBoost += eInt * (0.72 + coreHotC * 1.45);
-                evSparkBoost += eInt * (0.42 + coreHotC * 0.95);
-                evTintAcc += eCol * eInt;
-                evTintW += eInt;
+              vec3 eCol = (eType < 0.5) ? vec3(1.16, 0.94, 0.70)
+                : (eType < 1.5) ? vec3(1.12, 1.11, 1.08)
+                : (eType < 2.5) ? vec3(0.92, 1.06, 1.20)
+                : (eType < 3.5) ? mix(vec3(1.10, 0.92, 0.76), vec3(0.86, 1.00, 1.20), eM.w)
+                : vec3(1.04, 1.01, 1.12);
+              if (isEvStar > 0.5) {
+                if (abs(evSlotId - float(ei)) < 0.5) {
+                  // Spawns IN PLACE with zero cross-screen teleportation, gently blooming outward as it fades
+                  float spread = eP.w * (0.55 + eM.y * 0.65) * (eType > 1.5 && eType < 2.5 ? 0.74 : 1.0);
+                  pos = eP.xyz + clUnit * (clRadFrac * spread);
+                  float coreHotC = exp(-clRadFrac * 2.5);
+                  evSelfAlpha = clamp(eInt * (0.58 + coreHotC * 0.95), 0.0, 1.35);
+                  evSparkBoost += eInt * (0.30 + coreHotC * 0.65);
+                  evTintAcc += eCol * eInt;
+                  evTintW += eInt;
+                }
               } else {
-                vec3 dVec = pos - eP.xyz;
-                float dLen = length(dVec);
-                float radZone = eP.w * 1.55;
+                // 93% celestial stars NEVER warp — only soft, zero-displacement local luminance resonance
+                float dLen = length(pos - eP.xyz);
+                float radZone = eP.w * 1.45;
                 if (dLen < radZone) {
-                  float locW = (1.0 - dLen / radZone);
+                  float locW = 1.0 - dLen / radZone;
                   locW *= locW;
-                  float pinch = locW * clamp(eInt * 0.34, 0.0, 0.38);
-                  pos -= dVec * pinch;
-                  evClusterBoost += locW * eInt * 0.75;
-                  evSparkBoost += locW * eInt * 0.45;
-                  evTintAcc += eCol * (locW * eInt * 0.6);
-                  evTintW += locW * eInt * 0.6;
+                  evClusterBoost += locW * eInt * 0.36;
+                  evSparkBoost += locW * eInt * 0.22;
+                  evTintAcc += eCol * (locW * eInt * 0.42);
+                  evTintW += locW * eInt * 0.42;
                 }
               }
             }
           }
+        }
+        if (isEvStar > 0.5 && evSelfAlpha <= 0.008) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          vAlpha = 0.0;
+          return;
         }
 
         // Soft Depth-of-Field Bokeh (gentle out-of-focus depth only)
@@ -342,7 +347,7 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         layerSparkAdd = (armFlowEnv * 0.55 + instantNoteHit * 0.62 * armSpine + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
           + (pulseWaveEnv * 0.36 * orbitSpine + instantNoteHit * 0.54 * orbitSpine + uSnare * 0.28 * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7)
           + evSparkBoost * (1.0 - vBokeh * 0.5);
-        float evModeVis = modeVis + evClusterBoost * 0.92;
+        float evModeVis = (isEvStar > 0.5) ? evSelfAlpha : (modeVis + evClusterBoost * 0.78);
         float rawFlowA = mirrorClean * compactMargin * evModeVis * foreTrans * depthOcc * coreJoin * (0.80 + 0.20 * breathe) * (1.0 - vBokeh * 0.20);
         // Option E: Prune faint sub-threshold haze dust while lifting crisp starlight presence
         flowAlphaMul = clamp(smoothstep(0.05, 0.18, rawFlowA) * rawFlowA * 1.18, 0.0, 1.42);

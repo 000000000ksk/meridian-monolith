@@ -2,6 +2,19 @@
 
 All notable changes to MERIDIAN MONOLITH (Web / PWA + Android WebView) are recorded here.
 
+## Phase 3.37 (v3.37.0 / versionCode 39) - 2026-12-31
+- **Modified Files**:
+  - `audio-engine.js`, `shaders-cosmos.js`, `changelog.md`
+  - `android/app/build.gradle.kts`, `android/app/src/main/assets/*` (all 9 web files synced)
+- **Changes**:
+  - Eliminated cross-screen particle teleportation and frantic strobe flickering from Phase 3.36: removed `mix(pos, targetCl, pull)` and local particle displacement completely so 93% of celestial stars remain 100% smooth and unperturbed (receiving only gentle zero-displacement local luminance resonance).
+  - Converted 7% of particles (`isEvStar = step(0.93, h4)`) into dedicated invisible-until-triggered in-place blooming clusters that fade in smoothly (`25ms` smoothstep attack) directly at the event coordinate and dissolve gracefully over `280-520ms` cubic ease-out afterglow.
+  - Upgraded trigger gating in `audio-engine.js` to relative peak prominence above rolling 1.2s band baselines with `180-360ms` refractory cooldowns so quiet intros stay calm and true drum/instrument accents bloom cleanly.
+- **Verification**:
+  - Concatenated all 7 JS modules in `<script>` load order and validated syntax + zero top-level collisions via Node `new Function`.
+  - Audited GLSL `precision highp float` parity, brace/paren balance, and ban list across all 8 WebGL programs.
+  - Verified byte-for-byte sync to `android/app/src/main/assets/`.
+
 ## Phase 3.36 (v3.36.0 / versionCode 38) - 2026-12-31
 - **Modified Files**:
   - `audio-engine.js`, `shaders-cosmos.js`, `renderer-webgl.js`, `changelog.md`

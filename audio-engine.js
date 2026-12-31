@@ -50,7 +50,8 @@
     evSlots: Array.from({ length: 6 }, () => ({ x: 0, y: 0.08, z: 0, rad: 0.22, peak: 0, age: 9.0, dur: 0.14, type: 0, hue: 0.5 })),
     evCursor: 0,
     evCd: [0, 0, 0, 0, 0],
-    evPrevBass: 0, evPrevMid: 0, evPrevTreble: 0, evPrevVocal: 0, evSideFlip: 1.0,
+    evPrevBass: 0, evPrevMid: 0, evPrevTreble: 0, evPrevVocal: 0,
+    evAvgBass: 0.08, evAvgMid: 0.08, evAvgTreble: 0.06, evSideFlip: 1.0,
     visStrength: 0.70
   };
 
@@ -901,10 +902,10 @@
     }
     audioMetrics.flowTime += dt * flowSpeed;
 
-    // Phase 3.36: 6-Slot Instant Photonic Sound-Cluster Visualizer (SEN spans Elegant Accent <-> Punchy Beat Clusters)
+    // Phase 3.37: Zero-Warp In-Place Photonic Bloom Clusters (Relative Peak Prominence + Graceful 280-520ms Afterglow)
     const sen = Math.max(0.0, Math.min(1.0, state.sen));
-    const genrePunch = 0.78 + audioMetrics.genreWeights[1] * 0.34 + audioMetrics.genreWeights[3] * 0.40 - audioMetrics.genreWeights[0] * 0.12;
-    const visGain = Math.max(0.10, Math.min(1.35, (0.18 + Math.pow(sen, 0.85) * 1.05) * genrePunch * (mode === 2 ? 0.45 : 1.0)));
+    const genrePunch = 0.76 + audioMetrics.genreWeights[1] * 0.26 + audioMetrics.genreWeights[3] * 0.32 - audioMetrics.genreWeights[0] * 0.14;
+    const visGain = Math.max(0.08, Math.min(1.18, (0.14 + Math.pow(sen, 0.90) * 0.94) * genrePunch * (mode === 2 ? 0.40 : 1.0)));
     audioMetrics.visStrength = visGain;
     for (let c = 0; c < 5; c++) audioMetrics.evCd[c] = Math.max(0, audioMetrics.evCd[c] - dt);
 
@@ -912,62 +913,71 @@
     const dMid = Math.max(0, nMid - audioMetrics.evPrevMid);
     const dTreble = Math.max(0, nTreble - audioMetrics.evPrevTreble);
     const dVocal = Math.max(0, audioMetrics.vocal - audioMetrics.evPrevVocal);
-    audioMetrics.evPrevBass = audioMetrics.evPrevBass * 0.52 + nBass * 0.48;
-    audioMetrics.evPrevMid = audioMetrics.evPrevMid * 0.48 + nMid * 0.52;
-    audioMetrics.evPrevTreble = audioMetrics.evPrevTreble * 0.45 + nTreble * 0.55;
-    audioMetrics.evPrevVocal = audioMetrics.evPrevVocal * 0.70 + audioMetrics.vocal * 0.30;
+    audioMetrics.evPrevBass = audioMetrics.evPrevBass * 0.60 + nBass * 0.40;
+    audioMetrics.evPrevMid = audioMetrics.evPrevMid * 0.56 + nMid * 0.44;
+    audioMetrics.evPrevTreble = audioMetrics.evPrevTreble * 0.54 + nTreble * 0.46;
+    audioMetrics.evPrevVocal = audioMetrics.evPrevVocal * 0.74 + audioMetrics.vocal * 0.26;
+    // Rolling 1.2s energy baselines so quiet intros/arpeggios only trigger on truly prominent accents
+    const avgAlpha = Math.min(1.0, dt * 1.4);
+    audioMetrics.evAvgBass += (nBass - audioMetrics.evAvgBass) * avgAlpha;
+    audioMetrics.evAvgMid += (nMid - audioMetrics.evAvgMid) * avgAlpha;
+    audioMetrics.evAvgTreble += (nTreble - audioMetrics.evAvgTreble) * avgAlpha;
 
-    if (hasSignal && sen > 0.04) {
-      const threshScale = 1.38 - sen * 0.76; // Low SEN = only strong peaks; High SEN = catches ghost notes & hi-hats!
-      const orbitA = audioMetrics.orbitPhase * 0.45 + audioMetrics.flowTime * 0.6;
+    if (hasSignal && sen > 0.05 && rawEnergy > 0.055) {
+      const threshScale = 1.48 - sen * 0.66; // Low SEN = prominent accents only; High SEN = clear beat-by-beat blooms
+      const promRatio = 1.52 - sen * 0.28;   // Required prominence above rolling baseline
+      const orbitA = audioMetrics.orbitPhase * 0.42 + audioMetrics.flowTime * 0.45;
 
-      // Type 0: KICK / BASS DRUM -> Dense gravitational core knot near lower horizon / obsidian mirror
-      const kickScore = Math.max(kIn * 1.05, dBass * 2.8 + (rawKickHit > 0 ? rawKickHit * 0.95 : 0));
-      if (audioMetrics.evCd[0] <= 0 && kickScore > 0.24 * threshScale) {
-        const kx = (Math.sin(orbitA * 1.7) * 0.28 + audioMetrics.drumPan * 0.24);
-        const ky = -0.34 + Math.cos(orbitA * 1.3) * 0.08;
-        spawnPhotonicCluster(0, Math.min(1.0, kickScore * 1.15), kx, ky, 0.06, 0.27, 0.16, 0.12);
-        audioMetrics.evCd[0] = 0.085;
+      // Type 0: KICK / BASS DRUM -> Deep luminous core bloom near lower obsidian horizon (480ms graceful fade)
+      const kickScore = Math.max(kIn * 0.95, dBass * 2.4 + (rawKickHit > 0 ? rawKickHit * 0.85 : 0));
+      const kickProm = nBass > Math.max(0.14, audioMetrics.evAvgBass * promRatio);
+      if (audioMetrics.evCd[0] <= 0 && kickProm && kickScore > 0.34 * threshScale) {
+        const kx = Math.sin(orbitA * 1.5) * 0.26 + audioMetrics.drumPan * 0.22;
+        const ky = -0.34 + Math.cos(orbitA * 1.2) * 0.07;
+        spawnPhotonicCluster(0, Math.min(1.0, kickScore * 0.95), kx, ky, 0.06, 0.28, 0.48, 0.12);
+        audioMetrics.evCd[0] = 0.22;
       }
 
-      // Type 1: SNARE / RIMSHOT / CLAP -> Crisp nova star-cluster burst on alternating upper/side flanks
-      const snareScore = Math.max(sIn * 1.08, dMid * 2.9 + audioMetrics.hammer * 0.55);
-      if (audioMetrics.evCd[1] <= 0 && snareScore > 0.22 * threshScale) {
+      // Type 1: SNARE / RIMSHOT / CLAP -> Crisp star-cluster bloom on alternating upper flanks (340ms fade)
+      const snareScore = Math.max(sIn * 0.95, dMid * 2.5 + audioMetrics.hammer * 0.45);
+      const snareProm = nMid > Math.max(0.14, audioMetrics.evAvgMid * promRatio);
+      if (audioMetrics.evCd[1] <= 0 && snareProm && snareScore > 0.32 * threshScale) {
         audioMetrics.evSideFlip = -audioMetrics.evSideFlip;
         const side = Math.abs(audioMetrics.drumPan) > 0.18 ? Math.sign(audioMetrics.drumPan) : audioMetrics.evSideFlip;
-        const sx = side * (0.56 + (Math.sin(orbitA * 2.9) * 0.5 + 0.5) * 0.26);
-        const sy = 0.20 + (Math.cos(orbitA * 2.3) * 0.5 + 0.5) * 0.38;
-        spawnPhotonicCluster(1, Math.min(1.0, snareScore * 1.18), sx, sy, 0.14, 0.23, 0.115, 0.52);
-        audioMetrics.evCd[1] = 0.055;
+        const sx = side * (0.58 + (Math.sin(orbitA * 2.4) * 0.5 + 0.5) * 0.24);
+        const sy = 0.22 + (Math.cos(orbitA * 2.0) * 0.5 + 0.5) * 0.34;
+        spawnPhotonicCluster(1, Math.min(1.0, snareScore * 0.98), sx, sy, 0.14, 0.23, 0.34, 0.52);
+        audioMetrics.evCd[1] = 0.19;
       }
 
-      // Type 2: HI-HAT / CYMBAL / METALLIC -> Pinpoint silver-white micro-star constellation in upper void
-      const hatScore = Math.max(dTreble * 3.3, audioMetrics.highSpark * 0.85);
-      if (audioMetrics.evCd[2] <= 0 && hatScore > 0.20 * threshScale) {
-        const hx = Math.sin(orbitA * 4.1 + audioMetrics.instPitch * 6.28) * 0.78;
-        const hy = 0.56 + (Math.cos(orbitA * 3.7) * 0.5 + 0.5) * 0.28;
-        spawnPhotonicCluster(2, Math.min(1.0, hatScore * 1.12), hx, hy, 0.18, 0.16, 0.085, 0.90);
-        audioMetrics.evCd[2] = 0.045;
+      // Type 2: HI-HAT / CYMBAL -> Delicate silver-white micro-star cluster in upper void (280ms fade)
+      const hatScore = Math.max(dTreble * 2.8, audioMetrics.highSpark * 0.72);
+      const hatProm = nTreble > Math.max(0.12, audioMetrics.evAvgTreble * (promRatio + 0.08));
+      if (audioMetrics.evCd[2] <= 0 && hatProm && hatScore > 0.32 * threshScale) {
+        const hx = Math.sin(orbitA * 3.4 + audioMetrics.instPitch * 6.28) * 0.76;
+        const hy = 0.58 + (Math.cos(orbitA * 3.1) * 0.5 + 0.5) * 0.24;
+        spawnPhotonicCluster(2, Math.min(0.92, hatScore * 0.90), hx, hy, 0.18, 0.17, 0.28, 0.90);
+        audioMetrics.evCd[2] = 0.18;
       }
 
-      // Type 3: PIANO / GUITAR PLUCK / SYNTH ARPEGGIO -> Pitch-elevation localized harmonic star-pocket
-      const pluckScore = Math.max(audioMetrics.pluck * 1.15, audioMetrics.hammer * 0.92 + Math.abs(audioMetrics.pitchVel) * 0.55);
-      if (audioMetrics.evCd[3] <= 0 && pluckScore > 0.23 * threshScale) {
+      // Type 3: PIANO / GUITAR PLUCK / SYNTH -> Pitch-elevation star-pocket bloom (380ms fade)
+      const pluckScore = Math.max(audioMetrics.pluck * 0.95, audioMetrics.hammer * 0.78);
+      if (audioMetrics.evCd[3] <= 0 && pluckScore > 0.36 * threshScale) {
         const pH = Math.max(0.0, Math.min(1.0, audioMetrics.instPitch));
-        const pAng = pH * 4.8 + orbitA * 1.25;
-        const px = Math.cos(pAng) * (0.58 + (1.0 - pH) * 0.16);
-        const py = -0.26 + pH * 0.88;
-        spawnPhotonicCluster(3, Math.min(1.0, pluckScore * 1.10), px, py, 0.12, 0.19, 0.15, pH);
-        audioMetrics.evCd[3] = 0.060;
+        const pAng = pH * 4.5 + orbitA * 1.1;
+        const px = Math.cos(pAng) * (0.60 + (1.0 - pH) * 0.14);
+        const py = -0.22 + pH * 0.82;
+        spawnPhotonicCluster(3, Math.min(0.94, pluckScore * 0.92), px, py, 0.12, 0.20, 0.38, pH);
+        audioMetrics.evCd[3] = 0.23;
       }
 
-      // Type 4: VOCAL ENTRANCE / BRASS & STRING ACCENT -> Luminous silhouette star-flux cluster
-      const vocalScore = Math.max(dVocal * 3.6, (audioMetrics.vocal > 0.45 && audioMetrics.attackSlope > 0.28) ? audioMetrics.vocal * 0.75 : 0);
-      if (audioMetrics.evCd[4] <= 0 && vocalScore > 0.26 * threshScale) {
-        const vx = audioMetrics.vocalPan * 0.56 + Math.sin(orbitA) * 0.18;
-        const vy = 0.08 + (audioMetrics.instPitch - 0.5) * 0.46;
-        spawnPhotonicCluster(4, Math.min(1.0, vocalScore * 1.05), vx, vy, 0.10, 0.30, 0.24, 0.65);
-        audioMetrics.evCd[4] = 0.16;
+      // Type 4: VOCAL ENTRANCE / BRASS & STRING ACCENT -> Serene silhouette star-flux bloom (520ms fade)
+      const vocalScore = Math.max(dVocal * 3.0, (audioMetrics.vocal > 0.52 && audioMetrics.attackSlope > 0.34) ? audioMetrics.vocal * 0.70 : 0);
+      if (audioMetrics.evCd[4] <= 0 && vocalScore > 0.38 * threshScale) {
+        const vx = audioMetrics.vocalPan * 0.54 + Math.sin(orbitA) * 0.16;
+        const vy = 0.08 + (audioMetrics.instPitch - 0.5) * 0.42;
+        spawnPhotonicCluster(4, Math.min(0.90, vocalScore * 0.88), vx, vy, 0.10, 0.30, 0.52, 0.65);
+        audioMetrics.evCd[4] = 0.36;
       }
     }
 
@@ -975,9 +985,10 @@
       const s = audioMetrics.evSlots[i];
       s.age += dt;
       const ageNorm = s.dur > 0.001 ? Math.min(1.0, s.age / s.dur) : 1.0;
-      // Ultra-sharp 12ms attack + crisp exponential decay
-      const attackEnv = Math.min(1.0, s.age / 0.012);
-      const decayEnv = ageNorm < 1.0 ? Math.pow(1.0 - ageNorm, 1.75) : 0.0;
+      // Smooth 25ms rise + graceful cubic ease-out afterglow (zero strobe flicker!)
+      const riseT = Math.min(1.0, s.age / 0.025);
+      const attackEnv = riseT * riseT * (3.0 - 2.0 * riseT);
+      const decayEnv = ageNorm < 1.0 ? Math.pow(1.0 - ageNorm, 2.2) : 0.0;
       const intensity = (ageNorm < 1.0 ? (s.peak * attackEnv * decayEnv) : 0.0);
       const base = i * 4;
       audioMetrics.evPos[base] = s.x;
