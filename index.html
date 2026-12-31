@@ -355,6 +355,39 @@
     box-shadow: inset 0.9px 0.9px 0 rgba(255, 255, 255, 0.44), inset -0.9px -0.9px 0 var(--accent-soft);
   }
 
+  .cosmos-bar {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 3px;
+  }
+
+  .cosmos-chip {
+    height: 24px;
+    padding: 0 1px;
+    border: 0;
+    border-radius: 7px;
+    cursor: pointer;
+    background: var(--glass-fill);
+    color: var(--text-sub);
+    font-family: var(--font-tech);
+    font-size: 7.2px;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0.65px 0.65px 0 rgba(255, 255, 255, 0.18), inset -0.65px -0.65px 0 rgba(255, 255, 255, 0.05);
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .cosmos-chip.is-active {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.13) 0%, var(--caustic) 100%);
+    color: var(--accent-bright);
+    text-shadow: 0 0 7px var(--accent-soft);
+    box-shadow: inset 0.9px 0.9px 0 rgba(255, 255, 255, 0.44), inset -0.9px -0.9px 0 var(--accent-soft);
+  }
+
   .dial-panel {
     display: flex;
     align-items: center;
@@ -885,6 +918,15 @@
       <button class="genre-chip" type="button" data-genre-btn="4">ELEC</button>
     </div>
 
+    <div class="cosmos-bar" role="group" aria-label="Celestial Physics Motif">
+      <button class="cosmos-chip is-active" type="button" data-cosmos-btn="0">SPIRAL</button>
+      <button class="cosmos-chip" type="button" data-cosmos-btn="1">BARRED</button>
+      <button class="cosmos-chip" type="button" data-cosmos-btn="2">RING</button>
+      <button class="cosmos-chip" type="button" data-cosmos-btn="3">PULSAR</button>
+      <button class="cosmos-chip" type="button" data-cosmos-btn="4">HORIZON</button>
+      <button class="cosmos-chip" type="button" data-cosmos-btn="5">NEBULA</button>
+    </div>
+
     <div class="dial-panel">
       <div id="prism-dial" class="dial-ring" role="slider" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.82" aria-label="Parameter Jog Dial">
         <svg class="dial-arc-svg" viewBox="0 0 82 82" aria-hidden="true">
@@ -1000,6 +1042,9 @@
     preset: 0,
     motionMode: 0,
     genreMode: 0,
+    cosmosMode: 0,
+    cosmosFrom: 0,
+    cosmosMix: 1.0,
     modeWeights: [1.0, 0.0, 0.0],
     tierIdx: 1,
     bgCut: true,
@@ -1088,6 +1133,8 @@
   const presetBtns = Array.from(document.querySelectorAll('[data-preset-btn]'));
   const genreBtns = Array.from(document.querySelectorAll('[data-genre-btn]'));
   const GENRE_NAMES = ['AUTO', 'CLASSIC', 'BAND', 'VOCAL', 'ELECTRO'];
+  const cosmosBtns = Array.from(document.querySelectorAll('[data-cosmos-btn]'));
+  const COSMOS_NAMES = ['SPIRAL GALAXY', 'BARRED SPIRAL', 'RING GALAXY', 'PULSAR JETS', 'EVENT HORIZON', 'NEBULA SHELL'];
   const dialRing = document.getElementById('prism-dial');
   const dialKnob = document.getElementById('dial-knob');
   const dialArcVal = document.getElementById('dial-arc-val');
@@ -1316,7 +1363,7 @@
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({
-          id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode,
+          id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode,
           lum: state.lum, den: state.den, sen: state.sen,
           pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs
         });
@@ -2103,6 +2150,7 @@
 
     // Real Air Tremor: Low-frequency Heat-Haze refraction + High-frequency Harmonic Tuning-Fork Shimmer
     // Smooth ~0.8s morphing weights between PULSE [0], ORBIT [1], STILL [2]
+    if (state.cosmosMix < 1.0) state.cosmosMix = Math.min(1.0, state.cosmosMix + dt * 1.18);
     const mwAlpha = 1.0 - Math.exp(-dt * 4.6);
     for (let mi = 0; mi < 3; mi++) {
       const tgt = (mode === mi) ? 1.0 : 0.0;
@@ -2760,6 +2808,9 @@
     uniform float uInstPitch;
     uniform float uPitchVel;
     uniform float uOstinato;
+    uniform float uCosmosFrom;
+    uniform float uCosmosTo;
+    uniform float uCosmosMix;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
@@ -3199,6 +3250,209 @@
       }
     }
 
+
+    // Phase 3.33: 6 Astrophysics & Galaxy Taxonomy Motifs (returns vec4(pos.xyz, motifGlow))
+    // 0=SPIRAL | 1=BARRED | 2=RING (Cartwheel) | 3=PULSAR (Neutron Star Jets) | 4=HORIZON (Accretion+Lens) | 5=NEBULA
+    vec4 evalCosmos(float id, float h1, float h2, float h3, float h4, float h5, float h6, float isFore, float slowT, float macroOpen, float pulseWaveEnv) {
+      float tStrings = uTimbre.y;
+      float tPiano = uTimbre.x;
+      float tGuitar = uTimbre.z;
+      float tDrums = uTimbre.w;
+      float gArm = (h2 + h3 - 1.0);
+
+      if (id < 0.5) {
+        // 0: SPIRAL — Authentic 4-Layer Grand-Design Spiral Galaxy
+        float isCoreBulge = 1.0 - step(0.16, h5);
+        float isSpurArm = step(0.72, h5) * (1.0 - step(0.90, h5));
+        float isClusterKnot = step(0.90, h5);
+        float rNorm = mix(pow(h1, 0.74), pow(h1, 1.45) * 0.36, isCoreBulge);
+        float knotIdx = floor(h1 * 11.0);
+        float knotR = 0.14 + fract(knotIdx * 0.6180339 + 0.19) * 0.80;
+        rNorm = mix(rNorm, knotR, isClusterKnot);
+        float armPair = floor(fract(h5 * 7.31) * 2.0);
+        float armBaseAng = armPair * 3.14159265 + isSpurArm * 1.88;
+        float galR = mix(0.28, 0.18, isCoreBulge) + rNorm * (0.86 + macroOpen * 0.14 + uReverbTail * 0.06);
+        float spiralTwist = (2.60 + uTempoNorm * 0.42 + tStrings * 0.16) * log(1.0 + rNorm * 3.5);
+        float armWidth = mix(0.23 + rNorm * 0.34, 0.15 + rNorm * 0.22, isSpurArm) * (1.0 - uClimax * 0.09);
+        armWidth = mix(armWidth, 0.65, isCoreBulge);
+        armWidth = mix(armWidth, 0.09, isClusterKnot);
+        float keplerDiff = 1.0 + (1.0 - rNorm) * (0.30 + uTempoNorm * 0.22);
+        float stringWaveY = sin(rNorm * 5.2 - slowT * 1.25 + armBaseAng) * (0.048 * tStrings);
+        float galAng = armBaseAng + spiralTwist + gArm * armWidth + uOrbitPhase * (0.44 * keplerDiff) + slowT * 0.13;
+        float baseThick = mix(0.12 * (1.0 - rNorm * 0.56) + 0.032, 0.17, isCoreBulge);
+        float diskThick = (h6 - 0.5) * baseThick * (1.0 + uGravity * 0.38) + stringWaveY + pulseWaveEnv * (0.075 + tDrums * 0.045);
+        float kRad = pow((h2 + h3) * 0.5, 1.65) * 0.088 * isClusterKnot;
+        float kTheta = fract(h4 * 3.71 + h6 * 1.13) * 6.2831853;
+        float kPhi = acos(clamp(h6 * 2.0 - 1.0, -1.0, 1.0));
+        vec3 knotScatter = vec3(sin(kPhi) * cos(kTheta), cos(kPhi) * 0.68, sin(kPhi) * sin(kTheta)) * kRad;
+        vec3 galLocal = vec3(cos(galAng) * galR, diskThick - uGravity * 0.024, sin(galAng) * galR) + knotScatter;
+        float galTiltX = 0.98 + (uPitch - 0.48) * 0.16 + sin(slowT * 0.8) * (0.07 * tStrings);
+        float galTiltZ = -0.26 + uOrbitTilt * 0.18 + uVocalPan * 0.11;
+        float cgX = cos(galTiltX), sgX = sin(galTiltX), cgZ = cos(galTiltZ), sgZ = sin(galTiltZ);
+        vec3 gX = vec3(galLocal.x, galLocal.y * cgX - galLocal.z * sgX, galLocal.y * sgX + galLocal.z * cgX);
+        vec3 p = vec3(gX.x * cgZ - gX.y * sgZ, gX.x * sgZ + gX.y * cgZ + 0.08, gX.z);
+        if (isFore > 0.5) p.z = abs(p.z) + 0.14;
+        float spineTight = 1.48 + uClimax * 0.58 + uBarAccent * 0.26 + uOstinato * 0.52;
+        float armSpine = exp(-pow(gArm * spineTight, 2.0));
+        float layerW = isCoreBulge * 0.92 + (1.0 - isCoreBulge - isSpurArm - isClusterKnot) * 1.0 + isSpurArm * (0.64 + uSnare * 0.34 + uOstinato * 0.22) + isClusterKnot * (1.12 + uPluck * 0.45 + tGuitar * 0.32 + uHammer * 0.38);
+        float glow = (0.32 + armSpine * (0.60 + uClimax * 0.40 + uOstinato * 0.28) + pulseWaveEnv * armSpine * (0.85 + tPiano * 0.30)) * layerW;
+        return vec4(p, glow);
+      } else if (id < 1.5) {
+        // 1: BARRED — Architectural Barred Spiral Galaxy (rigid central stellar bar + 2 logarithmic arms from bar tips)
+        float isBar = 1.0 - step(0.34, h5);
+        float side = step(0.5, fract(h5 * 11.37)) * 2.0 - 1.0;
+        float barHalfLen = 0.52 + macroOpen * 0.08;
+        float spinAng = uOrbitPhase * 0.46 + slowT * 0.12;
+        vec3 localP;
+        float spine;
+        if (isBar > 0.5) {
+          float bx = (h1 * 2.0 - 1.0) * barHalfLen;
+          float barW = mix(0.11, 0.065, uOstinato * 0.7 + uClimax * 0.3) * (1.0 - abs(bx) / (barHalfLen * 1.35));
+          float bz = gArm * barW;
+          float by = (h6 - 0.5) * 0.11 * (1.0 + uGravity * 0.25);
+          float cs = cos(spinAng), sn = sin(spinAng);
+          localP = vec3(bx * cs - bz * sn, by, bx * sn + bz * cs);
+          spine = exp(-pow(gArm * (2.2 + uOstinato * 0.9), 2.0)) * 1.15;
+        } else {
+          float tArm = pow(h1, 0.80);
+          float rArm = barHalfLen + tArm * (0.64 + macroOpen * 0.14);
+          float angBase = (side > 0.0 ? 0.0 : 3.14159265) + spinAng;
+          float twist = (2.35 + uOstinato * 0.45) * log(1.0 + tArm * 3.2);
+          float armAng = angBase + twist + gArm * (0.16 + tArm * 0.26);
+          float ay = (h6 - 0.5) * (0.08 * (1.0 - tArm * 0.5) + 0.025) + sin(tArm * 5.0 - slowT) * 0.03 * tStrings;
+          localP = vec3(cos(armAng) * rArm, ay, sin(armAng) * rArm);
+          spine = exp(-pow(gArm * (1.7 + uOstinato * 0.55), 2.0));
+        }
+        float tiltX = 0.92 + (uPitch - 0.48) * 0.14;
+        float tiltZ = -0.22 + uOrbitTilt * 0.16 + uVocalPan * 0.10;
+        float cx = cos(tiltX), sx = sin(tiltX), cz = cos(tiltZ), sz = sin(tiltZ);
+        vec3 rx = vec3(localP.x, localP.y * cx - localP.z * sx, localP.y * sx + localP.z * cx);
+        vec3 p = vec3(rx.x * cz - rx.y * sz, rx.x * sz + rx.y * cz + 0.08, rx.z);
+        if (isFore > 0.5) p.z = abs(p.z) + 0.14;
+        float glow = (0.34 + spine * (0.64 + uOstinato * 0.40 + uClimax * 0.34)) * mix(1.0, 1.16, isBar);
+        return vec4(p, glow);
+      } else if (id < 2.5) {
+        // 2: RING — Cartwheel / Starburst Ring Galaxy (bright outer starburst ring + 8 curved dust spokes + inner core)
+        float isOuter = 1.0 - step(0.54, h5);
+        float isSpoke = step(0.54, h5) * (1.0 - step(0.84, h5));
+        float spinAng = uOrbitPhase * 0.42 + slowT * 0.10;
+        vec3 localP;
+        float glow = 0.85;
+        if (isOuter > 0.5) {
+          float ang = h1 * 6.2831853 + spinAng;
+          float rOuter = 0.86 + macroOpen * 0.14 + gArm * (0.11 + uClimax * 0.03);
+          float rip = sin(ang * 6.0 - uTime * 3.0) * 0.025 * (uHammer + uClimax * 0.5);
+          localP = vec3(cos(ang) * (rOuter + rip), (h6 - 0.5) * 0.075, sin(ang) * (rOuter + rip));
+          float ringSpine = exp(-pow(gArm * (1.85 + uOstinato * 0.45), 2.0));
+          glow = 0.45 + ringSpine * (0.72 + uHammer * 0.45 + uClimax * 0.35);
+        } else if (isSpoke > 0.5) {
+          float spIdx = floor(fract(h5 * 19.7) * 8.0);
+          float tSp = h1;
+          float rSp = 0.30 + tSp * (0.56 + macroOpen * 0.12);
+          float spAng = spIdx * (6.2831853 / 8.0) + tSp * 0.95 + spinAng * 1.12 + gArm * 0.13;
+          localP = vec3(cos(spAng) * rSp, (h6 - 0.5) * 0.06, sin(spAng) * rSp);
+          glow = 0.36 + exp(-pow(gArm * 2.1, 2.0)) * (0.52 + uSnare * 0.35);
+        } else {
+          float rIn = 0.20 + pow(h1, 0.85) * 0.26;
+          float ang = h2 * 6.2831853 + spinAng * 1.35;
+          localP = vec3(cos(ang) * rIn, (h6 - 0.5) * 0.10, sin(ang) * rIn);
+          glow = 0.68 + uClimax * 0.25;
+        }
+        float tiltX = 0.86 + (uPitch - 0.48) * 0.16;
+        float tiltZ = 0.18 + uOrbitTilt * 0.18 + uVocalPan * 0.10;
+        float cx = cos(tiltX), sx = sin(tiltX), cz = cos(tiltZ), sz = sin(tiltZ);
+        vec3 rx = vec3(localP.x, localP.y * cx - localP.z * sx, localP.y * sx + localP.z * cx);
+        vec3 p = vec3(rx.x * cz - rx.y * sz, rx.x * sz + rx.y * cz + 0.08, rx.z);
+        if (isFore > 0.5) p.z = abs(p.z) + 0.15;
+        return vec4(p, glow);
+      } else if (id < 3.5) {
+        // 3: PULSAR — Neutron Star with Bipolar Helical Stardust Jets + Fast-Spinning Magnetosphere
+        float isJet = 1.0 - step(0.46, h5);
+        float spinFast = uOrbitPhase * 1.35 + slowT * 0.45;
+        vec3 localP;
+        float glow;
+        if (isJet > 0.5) {
+          float pole = step(0.5, fract(h5 * 13.17)) * 2.0 - 1.0;
+          float jetH = 0.26 + pow(h1, 0.88) * (0.94 + macroOpen * 0.16);
+          float coneR = 0.055 + (jetH - 0.24) * (0.20 + uClimax * 0.05) * (0.45 + h2 * 0.65);
+          float helixAng = jetH * 7.5 - spinFast * 1.6 + h3 * 6.2831853;
+          localP = vec3(cos(helixAng) * coneR, pole * jetH, sin(helixAng) * coneR);
+          // Relativistic hammer-strike pulse racing outward along both bipolar jets!
+          float pulseWave = exp(-pow((jetH - (0.26 + fract(uTime * 1.85) * 0.94)) * 4.2, 2.0));
+          float coreJet = exp(-pow(h2 * 1.8, 2.0));
+          glow = 0.42 + coreJet * (0.62 + uOstinato * 0.35) + pulseWave * (uHammer * 1.15 + uSnare * 0.55);
+        } else {
+          // Fast equatorial magnetosphere field lines (pure stardust torus)
+          float ang = h1 * 6.2831853 + spinFast * 0.72;
+          float rMag = 0.56 + macroOpen * 0.12 + gArm * 0.18;
+          float dipY = sin(h2 * 3.14159265 - 1.5707963) * (0.28 + uClimax * 0.08) * (0.6 + h3 * 0.4);
+          localP = vec3(cos(ang) * rMag, dipY, sin(ang) * rMag);
+          glow = 0.38 + exp(-pow(gArm * 1.9, 2.0)) * (0.58 + uHammer * 0.48 + uClimax * 0.30);
+        }
+        // Precessing magnetic dipole axis (~28 deg tilt + subtle acoustic precession)
+        float precZ = -0.44 + sin(uOrbitPhase * 0.35) * 0.14 + uVocalPan * 0.12;
+        float precX = 0.24 + (uPitch - 0.48) * 0.16;
+        float cz = cos(precZ), sz = sin(precZ), cx = cos(precX), sx = sin(precX);
+        vec3 rz = vec3(localP.x * cz - localP.y * sz, localP.x * sz + localP.y * cz, localP.z);
+        vec3 p = vec3(rz.x, rz.y * cx - rz.z * sx + 0.08, rz.y * sx + rz.z * cx);
+        if (isFore > 0.5) p.z = abs(p.z) + 0.15;
+        return vec4(p, glow);
+      } else if (id < 4.5) {
+        // 4: HORIZON — Relativistic Accretion Disk + Upper/Lower Gravitational Lensing Photon Arcs
+        float isDisk = 1.0 - step(0.64, h5);
+        float spinFast = uOrbitPhase * 0.82 + slowT * 0.22;
+        vec3 p;
+        float glow;
+        if (isDisk > 0.5) {
+          float rNormD = pow(h1, 0.72);
+          float rDisk = 0.46 + rNormD * (0.78 + macroOpen * 0.14);
+          float kepler = 1.0 + (1.0 - rNormD) * 1.15;
+          float ang = h2 * 6.2831853 + spinFast * kepler;
+          float thick = (h6 - 0.5) * (0.045 + rNormD * 0.065);
+          vec3 dLoc = vec3(cos(ang) * rDisk, thick, sin(ang) * rDisk);
+          // Nearly edge-on dramatic Gargantua inclination (~72 deg)
+          float tX = 1.24 + (uPitch - 0.48) * 0.12;
+          float tZ = -0.14 + uOrbitTilt * 0.14 + uVocalPan * 0.08;
+          float cx = cos(tX), sx = sin(tX), cz = cos(tZ), sz = sin(tZ);
+          vec3 rx = vec3(dLoc.x, dLoc.y * cx - dLoc.z * sx, dLoc.y * sx + dLoc.z * cx);
+          p = vec3(rx.x * cz - rx.y * sz, rx.x * sz + rx.y * cz + 0.08, rx.z);
+          // Relativistic Doppler beaming (approaching left side brighter) + hot inner photon edge
+          float doppler = 0.82 + 0.34 * clamp(-p.x, -1.0, 1.0);
+          float innerHeat = exp(-rNormD * 3.2) * (0.65 + uClimax * 0.45 + uOstinato * 0.35);
+          glow = (0.44 + innerHeat + uKickFlare * 0.32) * doppler;
+        } else {
+          // Upper & lower gravitational-lensing photon arcs curving over the album silhouette
+          float arcSign = step(0.5, fract(h5 * 17.3)) * 2.0 - 1.0;
+          float theta = (h1 * 2.0 - 1.0) * 1.38; // spans graceful upper/lower arch
+          float rArc = 0.54 + pow(h2, 1.35) * (0.24 + macroOpen * 0.08);
+          float arcAng = (arcSign > 0.0 ? 1.5707963 : -1.5707963) + theta;
+          float drift = sin(theta * 3.0 + spinFast * 0.8) * 0.018;
+          p = vec3(cos(arcAng) * (rArc + drift), sin(arcAng) * (rArc + drift) * 0.92 + 0.08, (h6 - 0.5) * 0.16 - 0.08);
+          float photonEdge = exp(-h2 * 3.0);
+          glow = 0.48 + photonEdge * (0.74 + uOstinato * 0.38 + uClimax * 0.35);
+        }
+        if (isFore > 0.5) p.z = abs(p.z) + 0.15;
+        return vec4(p, glow);
+      } else {
+        // 5: NEBULA — Serene Bipolar Planetary Nebula Shell & Harmonic Stardust Filaments
+        float spinSlow = uOrbitPhase * 0.18 + slowT * 0.08;
+        float theta = h1 * 6.2831853 + spinSlow;
+        float phi = acos(clamp(h2 * 2.0 - 1.0, -1.0, 1.0));
+        // Hourglass bipolar pinch + delicate 3D harmonic filament ridges
+        float pinch = 0.72 + 0.38 * pow(abs(cos(phi)), 1.4);
+        float fil = sin(phi * 5.0 + theta * 3.0 - slowT * 0.5) * 0.08 + cos(phi * 7.0 - theta * 2.0) * 0.05;
+        float shellR = (0.56 + pow(h3, 0.85) * 0.42 + macroOpen * 0.10 + uReverbTail * 0.08) * pinch + fil;
+        vec3 nLoc = vec3(sin(phi) * cos(theta) * shellR, cos(phi) * shellR * 1.08, sin(phi) * sin(theta) * shellR);
+        float tZ = 0.22 + uVocalPan * 0.14;
+        float cz = cos(tZ), sz = sin(tZ);
+        vec3 p = vec3(nLoc.x * cz - nLoc.y * sz, nLoc.x * sz + nLoc.y * cz + 0.08, nLoc.z);
+        if (isFore > 0.5) p.z = abs(p.z) + 0.14;
+        float filRidge = 0.5 + 0.5 * sin(phi * 6.0 + theta * 4.0);
+        float glow = 0.44 + filRidge * (0.48 + uVocal * 0.38 + uReverbTail * 0.32 + uClimax * 0.24);
+        return vec4(p, glow);
+      }
+    }
+
     void main() {
       float edge = aMeta.x;
       float layer = aMeta.y;
@@ -3288,71 +3542,29 @@
         float macroOpen = clamp(uGeoExpand, 0.0, 1.0);
 
         // -----------------------------------------------------------------
-        // FORM 0: PULSE — Authentic 4-Layer Real Spiral Galaxy
-        //   [0.00..0.16] Galactic Core Bulge | [0.16..0.72] 2 Primary Grand-Design Arms
-        //   [0.72..0.90] 2 Delicate Spur/Branch Arms | [0.90..1.00] H-II Star-Forming Cluster Knots
+        // FORM 0: PULSE — 6 Morphable Celestial & Galaxy Taxonomy Motifs
+        //   0=SPIRAL | 1=BARRED | 2=RING | 3=PULSAR | 4=HORIZON | 5=NEBULA
         // -----------------------------------------------------------------
         float isCoreBulge = 1.0 - step(0.16, h5);
-        float isPrimaryArm = step(0.16, h5) * (1.0 - step(0.72, h5));
-        float isSpurArm = step(0.72, h5) * (1.0 - step(0.90, h5));
         float isClusterKnot = step(0.90, h5);
-
-        // Option C: Core bulge hugs tightly around the album edge via pure crisp stardust density gradient (zero fog)
-        float rNorm = mix(pow(h1, 0.74), pow(h1, 1.45) * 0.36, isCoreBulge);
-        // Golden-ratio organic H-II star-forming knot radii (no uniform grid feel)
-        float knotIdx = floor(h1 * 11.0);
-        float knotR = 0.14 + fract(knotIdx * 0.6180339 + 0.19) * 0.80;
-        rNorm = mix(rNorm, knotR, isClusterKnot);
-
-        float armPair = floor(fract(h5 * 7.31) * 2.0);
-        float armBaseAng = armPair * 3.14159265 + isSpurArm * 1.88;
-        float galR = mix(0.28, 0.18, isCoreBulge) + rNorm * (0.86 + macroOpen * 0.14 + uReverbTail * 0.06);
-        float spiralTwist = (2.60 + uTempoNorm * 0.42 + tStrings * 0.16) * log(1.0 + rNorm * 3.5);
-        float gArm = (h2 + h3 - 1.0); // Smooth Gaussian-like concentration [-1..1]
-        float armWidth = mix(0.23 + rNorm * 0.34, 0.15 + rNorm * 0.22, isSpurArm) * (1.0 - uClimax * 0.09);
-        armWidth = mix(armWidth, 0.65, isCoreBulge);
-        armWidth = mix(armWidth, 0.09, isClusterKnot);
-
-        float keplerDiff = 1.0 + (1.0 - rNorm) * (0.30 + uTempoNorm * 0.22);
-        // Strings add silky continuous fluid undulation across the entire galactic disk
-        float stringWaveY = sin(rNorm * 5.2 - slowT * 1.25 + armBaseAng) * (0.048 * tStrings);
-        float galAng = armBaseAng + spiralTwist + gArm * armWidth + uOrbitPhase * (0.44 * keplerDiff) + slowT * 0.13;
-
-        // Vertical disk profile: thick core bulge tapering to sleek disk + sub-bass gravity weight
-        float baseThick = mix(0.12 * (1.0 - rNorm * 0.56) + 0.032, 0.17, isCoreBulge);
-        float diskThick = (h6 - 0.5) * baseThick * (1.0 + uGravity * 0.38) + stringWaveY;
-
-        // Outward density wave (drums/kicks) + crystalline piano ripple wave
+        float rNorm = pow(h1, 0.78);
+        float gArm = (h2 + h3 - 1.0);
+        float galR = 0.24 + rNorm * (0.88 + macroOpen * 0.14 + uReverbTail * 0.06);
         float pulseWaveEnv = 0.0;
         if (uWavePhase >= 0.0) {
           float waveTargetR = 0.30 + uWavePhase * 0.92;
           float waveW = mix(0.21, 0.15, clamp(tPiano + uAttackSlope * 0.5, 0.0, 1.0));
           pulseWaveEnv = exp(-pow((galR - waveTargetR) / waveW, 2.0)) * uWaveAmp;
-          diskThick += pulseWaveEnv * (0.075 + tDrums * 0.045);
         }
-        // Spherical Gaussian cluster scatter for H-II knots (eliminates boxy/diamond clumps from oblique angles)
-        float kRad = pow((h2 + h3) * 0.5, 1.65) * 0.088 * isClusterKnot;
-        float kTheta = fract(h4 * 3.71 + h6 * 1.13) * 6.2831853;
-        float kPhi = acos(clamp(h6 * 2.0 - 1.0, -1.0, 1.0));
-        vec3 knotScatter = vec3(
-          sin(kPhi) * cos(kTheta),
-          cos(kPhi) * 0.68,
-          sin(kPhi) * sin(kTheta)
-        ) * kRad;
-        vec3 galLocal = vec3(
-          cos(galAng) * galR,
-          diskThick - uGravity * 0.024,
-          sin(galAng) * galR
-        ) + knotScatter;
-
-        // 3D galactic inclination (~58-62 deg) + Strings tilt sway + Stereo VocalPan roll breathing
-        float galTiltX = 0.98 + (uPitch - 0.48) * 0.16 + sin(slowT * 0.8) * (0.07 * tStrings);
-        float galTiltZ = -0.26 + uOrbitTilt * 0.18 + uVocalPan * 0.11;
-        float cgX = cos(galTiltX), sgX = sin(galTiltX);
-        float cgZ = cos(galTiltZ), sgZ = sin(galTiltZ);
-        vec3 gX = vec3(galLocal.x, galLocal.y * cgX - galLocal.z * sgX, galLocal.y * sgX + galLocal.z * cgX);
-        vec3 pulsePos = vec3(gX.x * cgZ - gX.y * sgZ, gX.x * sgZ + gX.y * cgZ + 0.08, gX.z);
-        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.14;
+        vec4 cosmosEval = (uCosmosMix >= 0.999)
+          ? evalCosmos(uCosmosTo, h1, h2, h3, h4, h5, h6, isFore, slowT, macroOpen, pulseWaveEnv)
+          : mix(
+              evalCosmos(uCosmosFrom, h1, h2, h3, h4, h5, h6, isFore, slowT, macroOpen, pulseWaveEnv),
+              evalCosmos(uCosmosTo, h1, h2, h3, h4, h5, h6, isFore, slowT, macroOpen, pulseWaveEnv),
+              smoothstep(0.0, 1.0, uCosmosMix)
+            );
+        vec3 pulsePos = cosmosEval.xyz;
+        float cosmosMotifGlow = cosmosEval.w;
 
         // -----------------------------------------------------------------
         // FORM 1: ORBIT — High-Density Double-Ring 3D Planetary Halo (Astrolabe Counter-Motion)
@@ -3421,15 +3633,11 @@
         float instantNoteHit = uHammer * (0.55 * pitchFocus + 0.45 * radialPitchFocus);
         float arpSweep = (0.5 + 0.5 * sin(rNorm * 9.0 - uTime * 5.2 * (uPitchVel >= 0.0 ? 1.0 : -1.0))) * abs(uPitchVel) * 0.42;
 
-        // - PULSE 4-layer galactic luminance + Ostinato tension + Instant Note Focus
-        float spineTight = 1.48 + uClimax * 0.58 + uBarAccent * 0.26 + uOstinato * 0.52;
-        float armSpine = exp(-pow(gArm * spineTight, 2.0));
-        float layerWeight = isCoreBulge * 0.92 + isPrimaryArm * 1.0 + isSpurArm * (0.64 + uSnare * 0.34 + uOstinato * 0.22) + isClusterKnot * (1.12 + uPluck * 0.45 + tGuitar * 0.32 + uHammer * 0.38);
-        float dustLaneFloor = 0.34 - uClimax * 0.06 - uOstinato * 0.06;
-        float starHighlight = isBrightStar * (0.28 + uSnare * 0.38 + tPiano * 0.24 + instantNoteHit * 0.72);
-        // Phase 3.27: Energy flows strictly along the spiral arms (never a circular ring radiating from album center)
-        float armFlowEnv = pulseWaveEnv * (0.22 + 0.78 * armSpine) * (1.0 - isCoreBulge * 0.65);
-        float pulseGalGlow = (dustLaneFloor + armSpine * (0.58 + uClimax * 0.40 + uBarAccent * 0.20 + uOstinato * 0.28) + armFlowEnv * (0.95 + tPiano * 0.30) + (instantNoteHit * 0.85 + arpSweep) * (0.35 + 0.65 * armSpine) + uKickFlare * 0.30 * armSpine + starHighlight) * layerWeight;
+        // - PULSE 6-motif celestial luminance + Instant Note Focus + Arpeggio Sweep
+        float armSpine = exp(-pow(gArm * (1.52 + uClimax * 0.45 + uOstinato * 0.42), 2.0));
+        float armFlowEnv = pulseWaveEnv * (0.24 + 0.76 * armSpine) * (1.0 - isCoreBulge * 0.65);
+        float starHighlight = isBrightStar * (0.28 + uSnare * 0.36 + tPiano * 0.24 + instantNoteHit * 0.74);
+        float pulseGalGlow = cosmosMotifGlow + (instantNoteHit * 0.82 + arpSweep) * (0.38 + 0.62 * armSpine) + uKickFlare * 0.28 * armSpine + starHighlight;
         float pulseVis = (0.38 + reflexEnergy * 0.58 + uReverbTail * 0.12) * pulseGalGlow;
 
         // - ORBIT inner main ring + outer companion ring with circumferential sweeping arc glow on beats
@@ -3833,7 +4041,10 @@
       uHammer: gl.getUniformLocation(pointProg, 'uHammer'),
       uInstPitch: gl.getUniformLocation(pointProg, 'uInstPitch'),
       uPitchVel: gl.getUniformLocation(pointProg, 'uPitchVel'),
-      uOstinato: gl.getUniformLocation(pointProg, 'uOstinato')
+      uOstinato: gl.getUniformLocation(pointProg, 'uOstinato'),
+      uCosmosFrom: gl.getUniformLocation(pointProg, 'uCosmosFrom'),
+      uCosmosTo: gl.getUniformLocation(pointProg, 'uCosmosTo'),
+      uCosmosMix: gl.getUniformLocation(pointProg, 'uCosmosMix')
     };
 
     quadVbo = gl.createBuffer();
@@ -4030,6 +4241,9 @@
       gl.uniform1f(pLocs.uInstPitch, audioMetrics.instPitch);
       gl.uniform1f(pLocs.uPitchVel, audioMetrics.pitchVel);
       gl.uniform1f(pLocs.uOstinato, audioMetrics.ostinato);
+      gl.uniform1f(pLocs.uCosmosFrom, state.cosmosFrom);
+      gl.uniform1f(pLocs.uCosmosTo, state.cosmosMode);
+      gl.uniform1f(pLocs.uCosmosMix, state.cosmosMix);
     };
 
     // Phase 3.31 True 3D Draw Order:
@@ -4182,6 +4396,9 @@
     });
     genreBtns.forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.genreBtn) === state.genreMode);
+    });
+    cosmosBtns.forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.cosmosBtn) === state.cosmosMode);
     });
 
     modeVals.lum.textContent = state.lum.toFixed(2);
@@ -4827,6 +5044,22 @@
     });
   });
 
+  cosmosBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic(6);
+      const next = Number(btn.dataset.cosmosBtn);
+      if (next !== state.cosmosMode) {
+        state.cosmosFrom = state.cosmosMode;
+        state.cosmosMode = next;
+        state.cosmosMix = 0.0;
+      }
+      if (state.motionMode !== 0) state.motionMode = 0;
+      syncUIState();
+      showToast('COSMOS · ' + COSMOS_NAMES[state.cosmosMode]);
+      savePrefsToIDB();
+    });
+  });
+
   ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => {
     modeBtns[m].addEventListener('click', () => {
       haptic(6);
@@ -4898,6 +5131,7 @@
       if (prefs) {
         if (typeof prefs.preset === 'number') state.preset = prefs.preset % PRESET_NAMES.length;
         if (typeof prefs.genreMode === 'number') state.genreMode = Math.max(0, Math.min(4, prefs.genreMode | 0));
+        if (typeof prefs.cosmosMode === 'number') { state.cosmosMode = Math.max(0, Math.min(5, prefs.cosmosMode | 0)); state.cosmosFrom = state.cosmosMode; state.cosmosMix = 1.0; }
         if (typeof prefs.motionMode === 'number') {
           state.motionMode = prefs.motionMode % MOTION_MODES.length;
           state.modeWeights = [state.motionMode === 0 ? 1 : 0, state.motionMode === 1 ? 1 : 0, state.motionMode === 2 ? 1 : 0];
