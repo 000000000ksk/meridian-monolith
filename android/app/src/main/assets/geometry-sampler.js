@@ -297,8 +297,9 @@
     const ih = imgSource.naturalHeight || imgSource.height || 512;
     state.texAspect = iw / ih;
 
-    // Upload crisp retina texture for Pass 1 (up to 1536px)
-    const texMax = gl ? Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024) : 1024;
+    // Phase 3.38: Quality-aware high-res texture cap (ECO 1024 / BAL 2048 / ULTRA up to 4096)
+    const qpTex = (typeof getActiveQualityProfile === 'function') ? getActiveQualityProfile() : { texMax: 2048, scanDim: 512 };
+    const texMax = gl ? Math.min(qpTex.texMax, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 1024) : 1024;
     const tScale = Math.min(1, texMax / Math.max(iw, ih));
     const tw = Math.max(16, Math.round(iw * tScale));
     const th = Math.max(16, Math.round(ih * tScale));
@@ -308,8 +309,8 @@
     texCanvas.getContext('2d').drawImage(imgSource, 0, 0, tw, th);
     uploadReliefTexture(texCanvas);
 
-    // Fast 512px TypedArray scan for Pass 2 contour-focused crystal grains
-    const maxDim = 512;
+    // Quality-aware TypedArray scan for Pass 2 contour-focused crystal grains (512px or 768px ULTRA)
+    const maxDim = qpTex.scanDim || 512;
     const scale = Math.min(1, maxDim / Math.max(iw, ih));
     const w = Math.max(16, Math.round(iw * scale));
     const h = Math.max(16, Math.round(ih * scale));

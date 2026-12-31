@@ -399,6 +399,11 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
       float invZ = (1.65 + (isSpatial > 0.5 ? uDollyFov * 0.22 : 0.0)) / max(0.45, camDist - pRot.z);
 
       vec2 proj = pRot.xy * invZ;
+      // Phase 3.38: Gently widen spatial starfield horizontally on wide/tablet landscape displays
+      if (isSpatial > 0.5 && uAspect > 1.15) {
+        float landSpread = mix(1.0, min(1.42, 0.78 + uAspect * 0.34), smoothstep(1.15, 1.55, uAspect));
+        proj.x *= landSpread;
+      }
       if (uAspect > 1.0) proj.x /= uAspect;
       else proj.y *= uAspect;
       gl_Position = vec4(proj, clamp(-pRot.z * 0.25, -0.95, 0.95), 1.0);
@@ -431,7 +436,10 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
       float maxPt = isSpatial > 0.5
         ? mix(mix(2.65, 3.75, step(0.30, vSpark)), 6.2, vBokeh)
         : mix(1.65 + isChroma * 0.25, 3.2 + isChroma * 0.45, max(isFlash, step(0.25, vSpark)));
-      gl_PointSize = clamp(ptSize * uDpr, 1.0, maxPt);
+      float rawPt = ptSize * uDpr;
+      gl_PointSize = clamp(rawPt, 1.0, maxPt);
+      // Phase 3.38: Area-preserving sub-pixel luminance attenuation for ultra-fine distant stars on large screens
+      float subPxAtten = (rawPt < 1.0) ? clamp(rawPt * rawPt, 0.22, 1.0) : 1.0;
 
       vec3 baseMineral = applyLuxuryMineral(colData.rgb, colData.a, pos, edge, glint);
       if (isSpatial > 0.5) {
@@ -461,7 +469,7 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
       float softAlphaScale = isVelvet > 0.5 ? 0.58 : (isSoftPalette > 0.5 ? 0.78 : 1.0);
       float flowBoost = (isSpatial > 0.5 ? (1.38 + uSustain * 0.30) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
       float alphaCap = isVelvet > 0.5 ? 0.68 : (isSoftPalette > 0.5 ? 0.82 : mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
-      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
+      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * subPxAtten * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
       vLayer = layer;
       vSeed = seed;
     }
@@ -864,12 +872,16 @@ const POINT_FRAG = `
         }
       }
       if (shape <= 0.01) discard;
-      float coreHot = smoothstep(0.24, 0.02, length(p));
+      float dCore = length(p);
+      float coreHot = smoothstep(0.24, 0.02, dCore);
+      // Phase 3.38: Pure circular blackbody incandescent core on bright 1st-magnitude stars (zero cross spikes)
+      float incandCore = (vFlow > 0.5) ? (smoothstep(0.18, 0.0, dCore) * smoothstep(0.32, 0.95, vSpark)) : 0.0;
       // In CHROMA VIVID, keep fluid grains richly chromatic (minimal white washout) while letting peaks sparkle
       float chromaWhiteCore = vFlow > 0.5 ? (0.04 + vSpark * 0.34) : (0.14 + vGlint * 0.26 + vSpark * 0.42);
       vec3 finalRgb = vChroma > 0.5
         ? (vColor * (1.16 + vGlint * 0.32 + vSpark * 0.38) + vec3(coreHot * chromaWhiteCore))
         : (vColor * (1.0 + vSpark * 0.32) + vec3(vGlint * 0.36 + coreHot * vSpark * 0.55));
+      finalRgb = mix(finalRgb, vec3(1.00, 0.97, 0.92) * 1.18, incandCore * 0.42);
       float maxA = (vChroma > 0.5 || vSpark > 0.25) ? 0.98 : 0.88;
       float outA = clamp(shape * vAlpha, 0.0, maxA);
       // Option D: Subtle dark micro-rim on COMP foreground pass so particles pop vividly over pure white covers

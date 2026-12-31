@@ -59,6 +59,13 @@
     btnBgCut.classList.toggle('is-active', state.bgCut);
     btnComp.classList.toggle('is-active', state.compMode);
     if (btnTrue) btnTrue.classList.toggle('is-active', state.trueColor);
+    if (qualityText) qualityText.textContent = QUALITY_LABELS[state.qualityMode] || 'BAL';
+    if (btnQuality) btnQuality.classList.toggle('is-active', state.qualityMode >= 1);
+    if (fpsText) fpsText.textContent = FPS_LABELS[state.fpsCapIdx] || 'FPS AUTO';
+    if (btnFps) btnFps.classList.toggle('is-active', state.fpsCapIdx > 0);
+    if (orientText) orientText.textContent = ORIENT_LABELS[state.orientMode] || '回転AUTO';
+    if (btnOrient) btnOrient.classList.toggle('is-active', state.orientMode > 0);
+    if (btnAdapt) btnAdapt.classList.toggle('is-active', !!state.adaptiveDpr);
 
     trackTitle.textContent = state.audioTitle || state.specimenName;
     trackSub.textContent = state.trueColor ? ('TRUE · ' + PRESET_NAMES[state.preset]) : PRESET_NAMES[state.preset];
@@ -678,6 +685,19 @@
     showToast(state.compMode ? 'Space · COMP (補色)' : 'Space · SYNC (同調)');
   });
 
+  function applyOrientationMode() {
+    const mode = ORIENT_MODES[state.orientMode] || 'auto';
+    if (window.MeridianAndroid && typeof window.MeridianAndroid.setScreenOrientation === 'function') {
+      try { window.MeridianAndroid.setScreenOrientation(mode); } catch (_) {}
+    } else if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      if (mode === 'auto') {
+        try { screen.orientation.unlock(); } catch (_) {}
+      } else {
+        screen.orientation.lock(mode).catch(() => {});
+      }
+    }
+  }
+
   if (btnTrue) {
     btnTrue.addEventListener('click', () => {
       haptic(6);
@@ -685,6 +705,51 @@
       syncUIState();
       savePrefsToIDB();
       showToast(state.trueColor ? 'Artwork · TRUE (原画忠実)' : 'Artwork · STYLED');
+    });
+  }
+
+  if (btnQuality) {
+    btnQuality.addEventListener('click', () => {
+      haptic(6);
+      state.qualityMode = (state.qualityMode + 1) % QUALITY_MODES.length;
+      state.adaptiveDprScale = 1.0;
+      syncUIState();
+      savePrefsToIDB();
+      resizeCanvas();
+      showToast('Display · ' + QUALITY_MODES[state.qualityMode]);
+    });
+  }
+
+  if (btnFps) {
+    btnFps.addEventListener('click', () => {
+      haptic(6);
+      state.fpsCapIdx = (state.fpsCapIdx + 1) % FPS_CAPS.length;
+      syncUIState();
+      savePrefsToIDB();
+      showToast('Frame Cap · ' + FPS_LABELS[state.fpsCapIdx]);
+    });
+  }
+
+  if (btnOrient) {
+    btnOrient.addEventListener('click', () => {
+      haptic(6);
+      state.orientMode = (state.orientMode + 1) % ORIENT_MODES.length;
+      syncUIState();
+      savePrefsToIDB();
+      applyOrientationMode();
+      showToast('Screen · ' + ORIENT_LABELS[state.orientMode]);
+    });
+  }
+
+  if (btnAdapt) {
+    btnAdapt.addEventListener('click', () => {
+      haptic(6);
+      state.adaptiveDpr = !state.adaptiveDpr;
+      if (!state.adaptiveDpr) state.adaptiveDprScale = 1.0;
+      syncUIState();
+      savePrefsToIDB();
+      resizeCanvas();
+      showToast(state.adaptiveDpr ? 'Adaptive DPR · ON' : 'Adaptive DPR · OFF');
     });
   }
 
@@ -770,7 +835,11 @@
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resizeCanvas, 80);
+    resizeTimer = setTimeout(resizeCanvas, 60);
+  });
+  window.addEventListener('orientationchange', () => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resizeCanvas, 120);
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -822,6 +891,12 @@
         if (typeof prefs.bgCut === 'boolean') state.bgCut = prefs.bgCut;
         if (typeof prefs.compMode === 'boolean') state.compMode = prefs.compMode;
         if (typeof prefs.trueColor === 'boolean') state.trueColor = prefs.trueColor;
+        if (typeof prefs.qualityMode === 'number') state.qualityMode = Math.max(0, Math.min(QUALITY_MODES.length - 1, prefs.qualityMode | 0));
+        if (typeof prefs.fpsCapIdx === 'number') state.fpsCapIdx = Math.max(0, Math.min(FPS_CAPS.length - 1, prefs.fpsCapIdx | 0));
+        if (typeof prefs.orientMode === 'number') state.orientMode = Math.max(0, Math.min(ORIENT_MODES.length - 1, prefs.orientMode | 0));
+        if (typeof prefs.adaptiveDpr === 'boolean') state.adaptiveDpr = prefs.adaptiveDpr;
+        resizeCanvas();
+        applyOrientationMode();
         if (typeof prefs.lum === 'number') state.lum = Math.max(0.25, prefs.lum);
         if (typeof prefs.den === 'number') state.den = prefs.den;
         if (typeof prefs.sen === 'number') state.sen = prefs.sen;

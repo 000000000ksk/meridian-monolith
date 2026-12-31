@@ -6,6 +6,19 @@
   const TIERS = [80000, 160000, 240000];
   const PRESET_NAMES = ['ORIGINIUM', 'FLUORITE NOIR', 'PLATINUM MONO', 'CHROMA VIVID', 'CHROMA SILK', 'CHROMA VELVET'];
   const MOTION_MODES = ['PULSE', 'ORBIT', 'STILL'];
+  const QUALITY_MODES = ['ECO', 'BALANCED', 'ULTRA'];
+  const QUALITY_LABELS = ['ECO', 'BAL', 'ULT'];
+  const QUALITY_PROFILES = [
+    { dprMax: 1.25, maxPoints: 90000,  texMax: 1024, scanDim: 512, sharpLevel: 0.0  },
+    { dprMax: 1.65, maxPoints: 150000, texMax: 2048, scanDim: 512, sharpLevel: 0.65 },
+    { dprMax: 2.50, maxPoints: 240000, texMax: 4096, scanDim: 768, sharpLevel: 1.0  }
+  ];
+  const FPS_CAPS = [0, 60, 30];
+  const FPS_LABELS = ['FPS AUTO', '60FPS', '30FPS'];
+  const ORIENT_MODES = ['auto', 'portrait', 'landscape'];
+  const ORIENT_LABELS = ['回転AUTO', '縦固定', '横固定'];
+  const IS_TABLET_DEFAULT = (Math.min(window.screen ? window.screen.width : 0, window.screen ? window.screen.height : 0) >= 600) ||
+    (Math.max(window.innerWidth || 0, window.innerHeight || 0) >= 960);
   const ARC_LEN = 174.36;
 
   const state = {
@@ -68,8 +81,18 @@
     syncMs: 0,
     isBluetoothAudio: false,
     btSyncMs: 180,
-    wiredSyncMs: 0
+    wiredSyncMs: 0,
+    qualityMode: IS_TABLET_DEFAULT ? 1 : 2,
+    fpsCapIdx: 0,
+    orientMode: 0,
+    adaptiveDpr: true,
+    adaptiveDprScale: 1.0
   };
+
+  function getActiveQualityProfile() {
+    const idx = Math.max(0, Math.min(QUALITY_PROFILES.length - 1, state.qualityMode | 0));
+    return QUALITY_PROFILES[idx];
+  }
 
   /* =========================================================================
    * 2. DOM References & Helpers
@@ -92,6 +115,13 @@
   const btnBgCut = document.getElementById('btn-bgcut');
   const btnComp = document.getElementById('btn-comp');
   const btnTrue = document.getElementById('btn-true');
+  const btnQuality = document.getElementById('btn-quality');
+  const qualityText = document.getElementById('quality-text');
+  const btnFps = document.getElementById('btn-fps');
+  const fpsText = document.getElementById('fps-text');
+  const btnOrient = document.getElementById('btn-orient');
+  const orientText = document.getElementById('orient-text');
+  const btnAdapt = document.getElementById('btn-adapt');
   const btnMotion = document.getElementById('btn-motion');
   const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
@@ -337,7 +367,8 @@
         tx.objectStore('settings').put({
           id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode, trueColor: state.trueColor,
           lum: state.lum, den: state.den, sen: state.sen,
-          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs
+          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs,
+          qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);

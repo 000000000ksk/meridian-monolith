@@ -263,7 +263,9 @@ function initWebGL() {
       uInstPitch: gl.getUniformLocation(reliefProg, 'uInstPitch'),
       uPitchVel: gl.getUniformLocation(reliefProg, 'uPitchVel'),
       uOstinato: gl.getUniformLocation(reliefProg, 'uOstinato'),
-      uTrueColor: gl.getUniformLocation(reliefProg, 'uTrueColor')
+      uTrueColor: gl.getUniformLocation(reliefProg, 'uTrueColor'),
+      uSharpQuality: gl.getUniformLocation(reliefProg, 'uSharpQuality'),
+      uViewportH: gl.getUniformLocation(reliefProg, 'uViewportH')
     };
   } else {
     reportGlErrorOnce();
@@ -340,9 +342,13 @@ function bindAttr(buf, loc, size) {
 }
 
 let currentDpr = 1, currentAspect = 1;
+let adaptAvgMs = 16.6, adaptSlowSec = 0, adaptFastSec = 0, lastRenderPaintMs = 0;
+
 function resizeCanvas() {
   if (!gl) return;
-  currentDpr = Math.min(window.devicePixelRatio || 1, 2.75);
+  const qp = (typeof getActiveQualityProfile === 'function') ? getActiveQualityProfile() : { dprMax: 2.0 };
+  const scale = state.adaptiveDpr ? Math.max(0.72, Math.min(1.0, state.adaptiveDprScale || 1.0)) : 1.0;
+  currentDpr = Math.max(0.9, Math.min(window.devicePixelRatio || 1, qp.dprMax) * scale);
   const w = Math.max(1, Math.floor(window.innerWidth * currentDpr));
   const h = Math.max(1, Math.floor(window.innerHeight * currentDpr));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -359,10 +365,44 @@ function renderFrame(now) {
   if (!state.pageVisible) { rafId = 0; return; }
   rafId = requestAnimationFrame(renderFrame);
 
+  // Phase 3.38: Optional FPS cap pacing (AUTO / 60 / 30) for tablet thermals & battery
+  const fpsCap = FPS_CAPS[state.fpsCapIdx] || 0;
+  if (fpsCap > 0 && lastRenderPaintMs > 0) {
+    const minInterval = (1000.0 / fpsCap) - 1.5;
+    if ((now - lastRenderPaintMs) < minInterval) return;
+  }
+  const rawFrameMs = lastRenderPaintMs > 0 ? Math.min(80, Math.max(4, now - lastRenderPaintMs)) : 16.6;
+  lastRenderPaintMs = now;
+
   if (!lastFrameMs) lastFrameMs = now;
   const dt = Math.min(0.05, Math.max(0.0, (now - lastFrameMs) * 0.001));
   lastFrameMs = now;
   elapsedSec += dt;
+
+  // Phase 3.38: Adaptive DPR auto-tuner (steps down smoothly if <43fps persists, recovers when comfortable)
+  if (state.adaptiveDpr && fpsCap !== 30) {
+    adaptAvgMs += (rawFrameMs - adaptAvgMs) * 0.06;
+    if (adaptAvgMs > 23.5) {
+      adaptSlowSec += dt;
+      adaptFastSec = 0;
+      if (adaptSlowSec > 2.4 && state.adaptiveDprScale > 0.76) {
+        state.adaptiveDprScale = Math.max(0.75, state.adaptiveDprScale - 0.08);
+        adaptSlowSec = 0;
+        resizeCanvas();
+      }
+    } else if (adaptAvgMs < 13.5) {
+      adaptFastSec += dt;
+      adaptSlowSec = 0;
+      if (adaptFastSec > 4.5 && state.adaptiveDprScale < 0.99) {
+        state.adaptiveDprScale = Math.min(1.0, state.adaptiveDprScale + 0.06);
+        adaptFastSec = 0;
+        resizeCanvas();
+      }
+    } else {
+      adaptSlowSec = Math.max(0, adaptSlowSec - dt * 0.5);
+      adaptFastSec = Math.max(0, adaptFastSec - dt * 0.5);
+    }
+  }
 
   stepProgressiveBuild();
   if (state.transition < 1.0) {
@@ -409,7 +449,9 @@ function renderFrame(now) {
     bindAttr(vbos.meta, activeLocs.aMeta, 4);
     bindAttr(vbos.normal, activeLocs.aNormal, 3);
 
-    const densityComp = Math.pow(64000 / Math.max(20000, activePointCount), 0.40);
+    const qpActive = (typeof getActiveQualityProfile === 'function') ? getActiveQualityProfile() : { maxPoints: MAX_POINTS, sharpLevel: 0.65 };
+    const effectivePointCount = Math.min(activePointCount, qpActive.maxPoints);
+    const densityComp = Math.pow(64000 / Math.max(20000, effectivePointCount), 0.40);
     gl.uniform1f(activeLocs.uTime, elapsedSec);
     gl.uniform1f(activeLocs.uTransition, state.transition);
     gl.uniform1f(activeLocs.uDpr, currentDpr);
@@ -488,11 +530,13 @@ function renderFrame(now) {
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
-  if (activeProg && activeLocs && activePointCount > 0) {
+  const qpDraw = (typeof getActiveQualityProfile === 'function') ? getActiveQualityProfile() : { maxPoints: MAX_POINTS, sharpLevel: 0.65 };
+  const drawPointCount = Math.min(activePointCount, qpDraw.maxPoints);
+  if (activeProg && activeLocs && drawPointCount > 0) {
     bindPointPass();
     gl.uniform1f(activeLocs.uPassMode, 1.0);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-    gl.drawArrays(gl.POINTS, 0, activePointCount);
+    gl.drawArrays(gl.POINTS, 0, drawPointCount);
   }
 
   // Pass 2: Crisp Album Specimen + Edge-Only Chromatic Phase-Shift Contours + Obsidian Mirror
@@ -555,15 +599,17 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uPitchVel, audioMetrics.pitchVel);
     gl.uniform1f(rLocs.uOstinato, audioMetrics.ostinato);
     gl.uniform1f(rLocs.uTrueColor, state.trueColor ? 1.0 : 0.0);
+    gl.uniform1f(rLocs.uSharpQuality, qpDraw.sharpLevel);
+    gl.uniform1f(rLocs.uViewportH, canvas.height || window.innerHeight || 720);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   // Pass 3: Foreground 18% Stardust Sweep (IN FRONT of album edges with central clearance window)
-  if (activeProg && activeLocs && activePointCount > 0) {
+  if (activeProg && activeLocs && drawPointCount > 0) {
     bindPointPass();
     gl.uniform1f(activeLocs.uPassMode, 2.0);
     gl.blendFunc(gl.SRC_ALPHA, state.compMode ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE);
-    gl.drawArrays(gl.POINTS, 0, activePointCount);
+    gl.drawArrays(gl.POINTS, 0, drawPointCount);
   }
 }
 

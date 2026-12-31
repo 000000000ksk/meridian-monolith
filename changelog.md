@@ -1,5 +1,19 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.38 (`v3.38.0` / Android `versionCode = 40`) — 2026-12-31
+- **対象ファイル**: `index.html`, `styles.css`, `state-and-storage.js`, `shaders-relief.js`, `shaders-cosmos.js`, `geometry-sampler.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **横画面ネイティブ化（タブレット専用レイアウト）**:
+  - `@media (min-width: 768px) and (orientation: landscape)` を新設し、ミニプレイヤーを中央下フローティング・ピル型、コントロールシートを右端スライドイン・サイドドロワー（幅344px・スクロール対応）へ最適化。
+  - Android `MainActivity.kt` にカットアウト端まで没入する `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`、`onConfigurationChanged` での即時 `resizeCanvas()` 再同期、ネイティブ画面向き切替ブリッジ `setScreenOrientation(auto/portrait/landscape)` を追加。
+  - `shaders-cosmos.js` に横長ディスプレイ時の星屑水平ワイド展開を追加。
+- **軽量化・タブレット向け設定**:
+  - `RELIEF_FRAG` 冒頭にジャケット＋黒曜石ミラー外のバウンディングボックス早期 `discard` を導入（見た目変化ゼロで横画面左右余白のGPUフィルレート負荷を大幅削減）。
+  - コントロールシートに `ECO / BAL / ULT` 品質プリセット（DPR上限・粒子上限・テクスチャ上限・スキャン解像度を一括制御、タブレット初回は `BALANCED` 自動選択）、`FPS AUTO / 60 / 30` 上限、`回転AUTO / 縦固定 / 横固定`、`ADAPT`（フレーム時間連動アダプティブDPR）を追加し IndexedDB へ永続化。
+- **ジャケット＆星屑のさらなる高精度化**:
+  - `RELIEF_FRAG` を斜め4近傍も含む 8近傍対角加重 CAS シャープ化（リンギング抑止クランプ付き）へ強化し、3Dチルト時のエッジへ解析的サブピクセルアンチエイリアス（`aaUv`）を追加。
+  - `geometry-sampler.js` のテクスチャ上限を `ULTRA` 時最大 `4096px`、輪郭色スキャンを `768px` へ拡張。
+  - `shaders-cosmos.js` に面積保存サブピクセル輝度減衰（`subPxAtten`）と1等星向け純円形・黒体放射風白熱コア（十字スパイクなし）を導入。
+
 All notable changes to MERIDIAN MONOLITH (Web / PWA + Android WebView) are recorded here.
 
 ## Phase 3.37 (v3.37.0 / versionCode 39) - 2026-12-31

@@ -6,7 +6,10 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioDeviceCallback
@@ -75,6 +78,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
 
@@ -133,6 +141,18 @@ class MainActivity : AppCompatActivity() {
 
         MediaBridgeBus.onTrackUpdate = { snapshot ->
             runOnUiThread { pushTrackToWeb(snapshot) }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        hideSystemBars()
+        if (pageReady && !isFinishing && !isDestroyed) {
+            webView.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript("typeof resizeCanvas === 'function' && resizeCanvas()", null)
+                }
+            }, 90)
         }
     }
 
@@ -405,6 +425,17 @@ class MainActivity : AppCompatActivity() {
         fun openPermissions() {
             runOnUiThread {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+
+        @JavascriptInterface
+        fun setScreenOrientation(mode: String) {
+            runOnUiThread {
+                requestedOrientation = when (mode.lowercase()) {
+                    "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                }
             }
         }
 
