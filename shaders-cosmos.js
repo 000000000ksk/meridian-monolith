@@ -82,6 +82,7 @@ const POINT_VERT_HEADER = `
     uniform float uInstPitch;
     uniform float uPitchVel;
     uniform float uOstinato;
+    uniform float uTrueColor;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -190,12 +191,15 @@ const POINT_VERT_PRE_FORM0 = `    void main() {
       if (isSpatial > 0.5) {
         // Phase 3.25: 4-Layer Authentic Spiral Galaxy (PULSE) | Astrolabe Double-Ring Halo (ORBIT) | Serene STILL
         // Ultra-dense 56% stardust, critically-damped zero-twitch macro radius, 4-timbre viscosity & unlocked acoustic uniforms
-        float h1 = fract(sin(seed * 127.1 + aPosTo.x * 31.7) * 43758.5453);
-        float h2 = fract(sin(seed * 269.5 + aPosTo.y * 57.3) * 24634.6345);
-        float h3 = fract(sin(seed * 419.2 + aPosTo.z * 83.1) * 19283.4719);
-        float h4 = fract(seed * 17.37 + h1 * 0.6180339);
-        float h5 = fract(seed * 53.91 + h2 * 0.3819660);
-        float h6 = fract(seed * 91.73 + h3 * 0.7548776);
+        float sA = fract(sin(seed * 127.1 + aPosTo.x * 311.7 + aPosTo.y * 74.7) * 43758.5453);
+        float sB = fract(sin(seed * 269.5 + aPosTo.y * 183.3 + aPosTo.z * 246.1) * 28461.9137);
+        float sC = fract(sin(seed * 419.2 + aPosTo.z * 271.9 + aPosTo.x * 113.5) * 35129.4719);
+        float h1 = fract(sin(sA * 91.7 + sB * 47.3 + seed * 13.7) * 19437.3173);
+        float h2 = fract(sin(sB * 113.1 + sC * 61.9 + sA * 29.3) * 27183.6219);
+        float h3 = fract(sin(sC * 137.9 + sA * 83.1 + sB * 41.7) * 31749.1847);
+        float h4 = fract(sin(h1 * 173.3 + h2 * 97.1 + sC * 53.9) * 23917.4513);
+        float h5 = fract(sin(h2 * 211.7 + h3 * 127.3 + sA * 67.1) * 29347.8291);
+        float h6 = fract(sin(h3 * 251.9 + h1 * 149.7 + sB * 79.3) * 37193.5127);
 
         // Phase 3.31: 82% Back-Layer 3D Sculpture (drawn BEHIND album) | 18% Foreground Sweep (drawn IN FRONT with center clearance)
         float isFore = 1.0 - step(0.18, h4);
@@ -223,49 +227,19 @@ const POINT_VERT_PRE_FORM0 = `    void main() {
 
 `;
 const POINT_VERT_POST_FORM0 = `        // -----------------------------------------------------------------
-        // FORM 1: ORBIT — High-Density Double-Ring 3D Planetary Halo (Astrolabe Counter-Motion)
-        // Uses critically-damped macroOpen (zero contraction twitch!) + Stereo Pan & Strings sway
+        // FORM 2: STILL — Serene Organic Elliptical Stardust Halo (Zero Square Frame!)
         // -----------------------------------------------------------------
-        float isOuterRing = step(0.72, h5);
-        float ringAng = h1 * 6.2831853 + mix(uOrbitPhase * 0.48, -uOrbitPhase * 0.18 - slowT * 0.08, isOuterRing) + (h6 - 0.5) * 0.18;
-        float gRing = (h2 + h3 - 1.0);
-        float baseMajorR = mix(0.72, 0.98, isOuterRing);
-        float majorR = baseMajorR + macroOpen * 0.14 + uReverbTail * 0.04;
-        float bandSpread = mix(0.086, 0.112, isOuterRing) * (0.90 + macroOpen * 0.22);
-        float ringUndul = sin(ringAng * 2.0 - slowT * mix(0.65, -0.45, isOuterRing)) * (0.028 + uClimax * 0.036 + tStrings * 0.024);
-        float rTot = majorR + gRing * bandSpread;
-        float ringThickY = (h6 - 0.5) * mix(0.066, 0.090, isOuterRing) * (1.0 + uGravity * 0.30) + ringUndul;
-        vec3 torLocal = vec3(
-          cos(ringAng) * rTot,
-          ringThickY - uGravity * 0.018,
-          sin(ringAng) * rTot * 0.86
-        );
-        float haloTiltZ = 0.42 + uOrbitTilt * 0.24 + uVocalPan * 0.12;
-        float haloTiltX = 0.42 + (uPitch - 0.48) * 0.18 + sin(slowT * 0.75) * (0.06 * tStrings);
-        float cz = cos(haloTiltZ), sz = sin(haloTiltZ);
-        float cxH = cos(haloTiltX), sxH = sin(haloTiltX);
-        vec3 tZ = vec3(torLocal.x * cz - torLocal.y * sz, torLocal.x * sz + torLocal.y * cz, torLocal.z);
-        vec3 orbitPos = vec3(tZ.x, tZ.y * cxH - tZ.z * sxH + 0.08, tZ.y * sxH + tZ.z * cxH);
-        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;
-
-        // -----------------------------------------------------------------
-        // FORM 2: STILL — Minimalist Framing Contour Aura (Ultra-Compact & Serene)
-        // -----------------------------------------------------------------
-        float frameAng = h1 * 6.2831853;
-        vec2 sqDir = vec2(cos(frameAng), sin(frameAng));
-        float sqMax = max(abs(sqDir.x), abs(sqDir.y));
-        vec2 sqEdge = sqDir / max(0.001, sqMax);
-        float contourR = 0.52 + h2 * 0.16 + macroOpen * 0.04;
+        float stillAng = h1 * 6.2831853 + slowT * 0.055;
+        float stillR = 0.56 + pow(h2, 0.85) * 0.44 + macroOpen * 0.04;
         vec3 stillPos = vec3(
-          sqEdge.x * contourR + sin(slowT * 0.4 + h3 * 6.28) * 0.012,
-          sqEdge.y * contourR + 0.08 + cos(slowT * 0.35 + h2 * 6.28) * 0.012,
-          (h3 - 0.5) * 0.14 + (isFore > 0.5 ? 0.14 : -0.06)
+          cos(stillAng) * stillR * 1.06 + sin(slowT * 0.32 + h3 * 6.283) * 0.018,
+          sin(stillAng) * stillR * 0.86 + 0.08 + cos(slowT * 0.28 + h2 * 6.283) * 0.016,
+          (h6 - 0.5) * 0.22 + (isFore > 0.5 ? 0.14 : -0.08)
         );
 
-        // Smooth zero-twitch quiet convergence (uses critically-damped uQuietGlide!)
-        float quietConverge = uQuietGlide * 0.28;
-        vec3 activeForm = pulsePos * uModeW.x + orbitPos * uModeW.y + stillPos * uModeW.z;
-        pos = mix(activeForm, stillPos, quietConverge * (1.0 - uModeW.z));
+        // Preserve true celestial geometry during quiet passages (zero square deformation!)
+        pos = pulsePos * uModeW.x + orbitPos * uModeW.y + stillPos * uModeW.z;
+        float quietDim = 1.0 - uQuietGlide * 0.22;
 
         // Soft Depth-of-Field Bokeh (gentle out-of-focus depth only)
         float dofDist = abs(pos.z - 0.05);
@@ -296,13 +270,12 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         float pulseGalGlow = cosmosMotifGlow + (instantNoteHit * 0.82 + arpSweep) * (0.38 + 0.62 * armSpine) + uKickFlare * 0.28 * armSpine + starHighlight;
         float pulseVis = (0.38 + reflexEnergy * 0.58 + uReverbTail * 0.12) * pulseGalGlow;
 
-        // - ORBIT inner main ring + outer companion ring with circumferential sweeping arc glow on beats
-        float ringSpine = exp(-pow(gRing * (1.75 + uBarAccent * 0.30), 2.0));
-        float arcSweepAng = (uWavePhase >= 0.0) ? exp(-pow(sin((ringAng - uWavePhase * 6.2831853 * 0.5) * 0.5) * 3.2, 2.0)) * uWaveAmp : 0.0;
-        float orbitRingGlow = mix(0.68, 0.46 + uSnare * 0.32 + uOstinato * 0.24, isOuterRing) + ringSpine * (0.46 + uBarAccent * 0.18 + arcSweepAng * 0.62 + instantNoteHit * 0.68 + arpSweep * 0.5) + uClimax * 0.28 + (uPluck * 0.18 + instantNoteHit * 0.42) * isBrightStar;
-        float orbitVis = (0.40 + reflexEnergy * 0.56 + uReverbTail * 0.10) * orbitRingGlow;
+        // - ORBIT per-motif celestial orbit luminance + sweeping beat glow
+        float orbitSpine = exp(-pow(gArm * (1.65 + uBarAccent * 0.30), 2.0));
+        float orbitGlowTotal = orbitMotifGlow + (instantNoteHit * 0.68 + arpSweep * 0.50) * (0.40 + 0.60 * orbitSpine) + uClimax * 0.24 + (uPluck * 0.20 + instantNoteHit * 0.42) * isBrightStar;
+        float orbitVis = (0.40 + reflexEnergy * 0.54 + uReverbTail * 0.12) * orbitGlowTotal;
 
-        float modeVis = pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z;
+        float modeVis = (pulseVis * uModeW.x + orbitVis * uModeW.y + stillVis * uModeW.z) * quietDim;
         // Option B: Central album clearance window on foreground pass (faces & center stay readable; edges & outer void shine 100%)
         float centerClear = mix(0.20, 1.0, smoothstep(0.22, 0.68, distC));
         float foreTrans = mix(1.0, mix(0.66 + uClimax * 0.14, 0.92, uCompMode) * centerClear, isFore);
@@ -311,7 +284,7 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         // Option C: Soft stardust blend wrapping the core bulge smoothly into the album silhouette
         float coreJoin = 1.0 + isCoreBulge * exp(-rNorm * 2.4) * 0.34 * uModeW.x;
         layerSparkAdd = (armFlowEnv * 0.55 + instantNoteHit * 0.62 * armSpine + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
-          + (arcSweepAng * 0.38 * ringSpine + instantNoteHit * 0.52 * ringSpine + uSnare * 0.28 * isOuterRing * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
+          + (pulseWaveEnv * 0.36 * orbitSpine + instantNoteHit * 0.54 * orbitSpine + uSnare * 0.28 * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
         float rawFlowA = mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.80 + 0.20 * breathe) * (1.0 - vBokeh * 0.20);
         // Option E: Prune faint sub-threshold haze dust while lifting crisp starlight presence
         flowAlphaMul = clamp(smoothstep(0.05, 0.18, rawFlowA) * rawFlowA * 1.18, 0.0, 1.42);
@@ -405,7 +378,9 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         vec3 tempTint = mix(vec3(1.10, 0.94, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
         vec3 astroTint = mix(tempTint, tempTint * galSpecTint, 0.68 * (uModeW.x + uModeW.y * 0.55));
         vec3 compTint = mix(uCompColor * (0.78 + colData.a * 0.42), vec3(1.0), vSpark * 0.28);
-        vColor = mix(baseMineral, compTint, uCompMode * 0.90) * astroTint;
+        vec3 styledStar = mix(baseMineral, compTint, uCompMode * 0.90) * astroTint;
+        vec3 trueStar = mix(colData.rgb * 0.85 + vec3(0.12), vec3(0.92, 0.94, 0.98), 0.32) * 0.86;
+        vColor = mix(styledStar, trueStar, uTrueColor);
       } else {
         vColor = baseMineral;
       }
@@ -423,7 +398,7 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
     }
   `;
 const COSMOS_MOTIF_GLSL = [
-  `        // MOTIF 0: SPIRAL — 4-Layer Authentic Grand-Design Spiral Galaxy
+  `        // MOTIF 0: SPIRAL — PULSE: 4-Layer Grand-Design Spiral | ORBIT: Tilted Binary Disk + Companion Satellite Ring
         float isCoreBulge = 1.0 - step(0.16, h5);
         float isSpurArm = step(0.72, h5) * (1.0 - step(0.90, h5));
         float isClusterKnot = step(0.90, h5);
@@ -438,7 +413,7 @@ const COSMOS_MOTIF_GLSL = [
         float gArm = (h2 + h3 - 1.0);
         float armWidth = mix(0.23 + rNorm * 0.34, 0.15 + rNorm * 0.22, isSpurArm) * (1.0 - uClimax * 0.09);
         armWidth = mix(armWidth, 0.65, isCoreBulge);
-        armWidth = mix(armWidth, 0.09, isClusterKnot);
+        armWidth = mix(armWidth, 0.10, isClusterKnot);
         float keplerDiff = 1.0 + (1.0 - rNorm) * (0.30 + uTempoNorm * 0.22);
         float stringWaveY = sin(rNorm * 5.2 - slowT * 1.25 + armBaseAng) * (0.048 * tStrings);
         float galAng = armBaseAng + spiralTwist + gArm * armWidth + uOrbitPhase * (0.44 * keplerDiff) + slowT * 0.13;
@@ -459,35 +434,49 @@ const COSMOS_MOTIF_GLSL = [
         float spineTight = 1.48 + uClimax * 0.58 + uBarAccent * 0.26 + uOstinato * 0.52;
         float mSpine = exp(-pow(gArm * spineTight, 2.0));
         float layerW = isCoreBulge * 0.92 + (1.0 - isCoreBulge - isSpurArm - isClusterKnot) * 1.0 + isSpurArm * (0.64 + uSnare * 0.34 + uOstinato * 0.22) + isClusterKnot * (1.12 + uPluck * 0.45 + tGuitar * 0.32 + uHammer * 0.38);
-        float cosmosMotifGlow = (0.32 + mSpine * (0.60 + uClimax * 0.40 + uOstinato * 0.28) + pulseWaveEnv * mSpine * (0.85 + tPiano * 0.30)) * layerW;`,
-  `        // MOTIF 1: BARRED — Architectural Barred Spiral Galaxy
-        float isCoreBulge = 1.0 - step(0.34, h5);
+        float cosmosMotifGlow = (0.32 + mSpine * (0.60 + uClimax * 0.40 + uOstinato * 0.28) + pulseWaveEnv * mSpine * (0.85 + tPiano * 0.30)) * layerW;
+
+        // ORBIT 0: Sweeping Tilted Spiral Disk + Outer Companion Satellite Ring
+        float isSat = step(0.68, h5);
+        float oAng = h1 * 6.2831853 + mix(uOrbitPhase * 0.38 + slowT * 0.14, uOrbitPhase * 0.20 + slowT * 0.09, isSat) + gArm * 0.22;
+        float oR = mix(0.66 + rNorm * 0.26, 0.96 + gArm * 0.12, isSat) + macroOpen * 0.12;
+        float oY = (h6 - 0.5) * mix(0.08, 0.11, isSat) + sin(oAng * 2.0 - slowT * 0.6) * 0.032;
+        vec3 oLoc = vec3(cos(oAng) * oR, oY, sin(oAng) * oR * 0.90);
+        float oTX = 0.56 + (uPitch - 0.48) * 0.16;
+        float oTZ = 0.34 + uOrbitTilt * 0.20 + uVocalPan * 0.10;
+        float coX = cos(oTX), soX = sin(oTX), coZ = cos(oTZ), soZ = sin(oTZ);
+        vec3 oZ = vec3(oLoc.x * coZ - oLoc.y * soZ, oLoc.x * soZ + oLoc.y * coZ, oLoc.z);
+        vec3 orbitPos = vec3(oZ.x, oZ.y * coX - oZ.z * soX + 0.08, oZ.y * soX + oZ.z * coX);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;
+        float orbitMotifGlow = mix(0.62, 0.50 + uSnare * 0.28, isSat) + exp(-pow(gArm * 1.65, 2.0)) * (0.48 + uOstinato * 0.26);`,
+  `        // MOTIF 1: BARRED — PULSE: Architectural Barred Spiral | ORBIT: Elliptical Lagrange-Point (L4/L5) Halo
+        float isCoreBulge = 1.0 - step(0.32, h5);
         float isClusterKnot = step(0.90, h5);
         float rNorm = pow(h1, 0.78);
         float gArm = (h2 + h3 - 1.0);
         float side = step(0.5, fract(h5 * 11.37)) * 2.0 - 1.0;
-        float barHalfLen = 0.52 + macroOpen * 0.08;
+        float barHalfLen = 0.50 + macroOpen * 0.08;
         float spinAng = uOrbitPhase * 0.46 + slowT * 0.12;
         float pulseWaveEnv = (uWavePhase >= 0.0) ? exp(-pow((0.28 + rNorm * 0.88 - (0.30 + uWavePhase * 0.92)) / 0.18, 2.0)) * uWaveAmp : 0.0;
         vec3 localP;
         float mSpine;
         if (isCoreBulge > 0.5) {
           float bx = (h1 * 2.0 - 1.0) * barHalfLen;
-          float barW = mix(0.11, 0.065, uOstinato * 0.7 + uClimax * 0.3) * (1.0 - abs(bx) / (barHalfLen * 1.35));
-          float bz = gArm * barW;
+          float barW = mix(0.13, 0.08, uOstinato * 0.6 + uClimax * 0.3) * (1.0 - abs(bx) / (barHalfLen * 1.45));
+          float bz = gArm * barW + sin(bx * 5.0 + slowT) * 0.014;
           float by = (h6 - 0.5) * 0.11 * (1.0 + uGravity * 0.25);
           float cs = cos(spinAng), sn = sin(spinAng);
           localP = vec3(bx * cs - bz * sn, by, bx * sn + bz * cs);
-          mSpine = exp(-pow(gArm * (2.2 + uOstinato * 0.9), 2.0)) * 1.15;
+          mSpine = exp(-pow(gArm * (2.0 + uOstinato * 0.8), 2.0)) * 1.12;
         } else {
           float tArm = pow(h1, 0.80);
           float rArm = barHalfLen + tArm * (0.64 + macroOpen * 0.14);
           float angBase = (side > 0.0 ? 0.0 : 3.14159265) + spinAng;
           float twist = (2.35 + uOstinato * 0.45) * log(1.0 + tArm * 3.2);
-          float armAng = angBase + twist + gArm * (0.16 + tArm * 0.26);
-          float ay = (h6 - 0.5) * (0.08 * (1.0 - tArm * 0.5) + 0.025) + sin(tArm * 5.0 - slowT) * 0.03 * tStrings;
+          float armAng = angBase + twist + gArm * (0.18 + tArm * 0.28);
+          float ay = (h6 - 0.5) * (0.085 * (1.0 - tArm * 0.5) + 0.028) + sin(tArm * 5.0 - slowT) * 0.03 * tStrings;
           localP = vec3(cos(armAng) * rArm, ay, sin(armAng) * rArm);
-          mSpine = exp(-pow(gArm * (1.7 + uOstinato * 0.55), 2.0));
+          mSpine = exp(-pow(gArm * (1.65 + uOstinato * 0.52), 2.0));
         }
         float tiltX = 0.92 + (uPitch - 0.48) * 0.14;
         float tiltZ = -0.22 + uOrbitTilt * 0.16 + uVocalPan * 0.10;
@@ -495,45 +484,74 @@ const COSMOS_MOTIF_GLSL = [
         vec3 rx = vec3(localP.x, localP.y * cxM - localP.z * sxM, localP.y * sxM + localP.z * cxM);
         vec3 pulsePos = vec3(rx.x * czM - rx.y * szM, rx.x * szM + rx.y * czM + 0.08, rx.z);
         if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.14;
-        float cosmosMotifGlow = (0.34 + mSpine * (0.64 + uOstinato * 0.40 + uClimax * 0.34)) * mix(1.0, 1.16, isCoreBulge);`,
-  `        // MOTIF 2: RING — Cartwheel / Starburst Ring Galaxy
-        float isCoreBulge = step(0.84, h5);
+        float cosmosMotifGlow = (0.34 + mSpine * (0.64 + uOstinato * 0.40 + uClimax * 0.34)) * mix(1.0, 1.14, isCoreBulge);
+
+        // ORBIT 1: Elliptical Bar-Axis Resonance Halo + Orbiting L4/L5 Trojan Star Clusters
+        float isTrojan = step(0.62, h5);
+        float lAng = mix(h1 * 6.2831853 + spinAng * 0.72, (side > 0.0 ? 1.0472 : 4.1888) + spinAng * 0.72 + gArm * 0.55, isTrojan);
+        float eA = mix(0.86 + macroOpen * 0.14, 0.92 + macroOpen * 0.12, isTrojan) + gArm * 0.11;
+        float eB = eA * 0.68;
+        vec3 oLoc = vec3(cos(lAng) * eA, (h6 - 0.5) * 0.095 + sin(lAng * 2.0 - slowT) * 0.028, sin(lAng) * eB);
+        float oTX = 0.50 + (uPitch - 0.48) * 0.16;
+        float oTZ = -0.32 + uOrbitTilt * 0.18 + uVocalPan * 0.10;
+        float coX = cos(oTX), soX = sin(oTX), coZ = cos(oTZ), soZ = sin(oTZ);
+        vec3 oZ = vec3(oLoc.x * coZ - oLoc.y * soZ, oLoc.x * soZ + oLoc.y * coZ, oLoc.z);
+        vec3 orbitPos = vec3(oZ.x, oZ.y * coX - oZ.z * soX + 0.08, oZ.y * soX + oZ.z * coX);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;
+        float orbitMotifGlow = mix(0.56, 0.78 + uOstinato * 0.34, isTrojan) + exp(-pow(gArm * 1.75, 2.0)) * 0.42;`,
+  `        // MOTIF 2: RING — PULSE: Starburst Ring + Curved Dust Filaments | ORBIT: Intersecting Polar-Ring Galaxy
+        float isCoreBulge = step(0.86, h5);
         float isClusterKnot = step(0.90, h5);
-        float isOuter = 1.0 - step(0.54, h5);
-        float isSpoke = step(0.54, h5) * (1.0 - step(0.84, h5));
+        float isOuter = 1.0 - step(0.56, h5);
+        float isFil = step(0.56, h5) * (1.0 - step(0.86, h5));
         float rNorm = pow(h1, 0.78);
         float gArm = (h2 + h3 - 1.0);
-        float spinAng = uOrbitPhase * 0.42 + slowT * 0.10;
+        float spinAng = uOrbitPhase * 0.42 + slowT * 0.12;
         float pulseWaveEnv = (uWavePhase >= 0.0) ? exp(-pow((0.28 + rNorm * 0.88 - (0.30 + uWavePhase * 0.92)) / 0.18, 2.0)) * uWaveAmp : 0.0;
         vec3 localP;
         float cosmosMotifGlow = 0.85;
         if (isOuter > 0.5) {
           float ang = h1 * 6.2831853 + spinAng;
-          float rOuter = 0.86 + macroOpen * 0.14 + gArm * (0.11 + uClimax * 0.03);
-          float rip = sin(ang * 6.0 - uTime * 3.0) * 0.025 * (uHammer + uClimax * 0.5);
-          localP = vec3(cos(ang) * (rOuter + rip), (h6 - 0.5) * 0.075, sin(ang) * (rOuter + rip));
-          float ringSpineM = exp(-pow(gArm * (1.85 + uOstinato * 0.45), 2.0));
+          float rOuter = 0.84 + macroOpen * 0.14 + gArm * (0.14 + uClimax * 0.04);
+          float rip = sin(ang * 5.0 - uTime * 2.2) * 0.026 * (uHammer + uClimax * 0.5);
+          localP = vec3(cos(ang) * (rOuter + rip), (h6 - 0.5) * 0.085, sin(ang) * (rOuter + rip));
+          float ringSpineM = exp(-pow(gArm * (1.65 + uOstinato * 0.42), 2.0));
           cosmosMotifGlow = 0.45 + ringSpineM * (0.72 + uHammer * 0.45 + uClimax * 0.35);
-        } else if (isSpoke > 0.5) {
-          float spIdx = floor(fract(h5 * 19.7) * 8.0);
-          float tSp = h1;
-          float rSp = 0.30 + tSp * (0.56 + macroOpen * 0.12);
-          float spAng = spIdx * (6.2831853 / 8.0) + tSp * 0.95 + spinAng * 1.12 + gArm * 0.13;
-          localP = vec3(cos(spAng) * rSp, (h6 - 0.5) * 0.06, sin(spAng) * rSp);
-          cosmosMotifGlow = 0.36 + exp(-pow(gArm * 2.1, 2.0)) * (0.52 + uSnare * 0.35);
+        } else if (isFil > 0.5) {
+          // Organically curved, differentially rotating spiral dust filaments (zero hard straight spokes!)
+          float filSeed = floor(h4 * 5.0) * 1.256637 + (h5 - 0.71) * 2.4;
+          float tFil = pow(h1, 0.86);
+          float rFil = 0.34 + tFil * (0.52 + macroOpen * 0.12);
+          float filAng = filSeed + log(1.0 + tFil * 3.8) * 1.65 + spinAng * (1.28 - tFil * 0.32) + gArm * (0.28 + tFil * 0.24);
+          localP = vec3(cos(filAng) * rFil, (h6 - 0.5) * 0.078 + sin(tFil * 6.0 - slowT) * 0.022, sin(filAng) * rFil);
+          cosmosMotifGlow = 0.36 + exp(-pow(gArm * 1.75, 2.0)) * (0.50 + uSnare * 0.34);
         } else {
-          float rIn = 0.20 + pow(h1, 0.85) * 0.26;
-          float ang = h2 * 6.2831853 + spinAng * 1.35;
-          localP = vec3(cos(ang) * rIn, (h6 - 0.5) * 0.10, sin(ang) * rIn);
-          cosmosMotifGlow = 0.68 + uClimax * 0.25;
+          // Soft differentially rotating inner nebula cloud (zero hard fixed center circle!)
+          float rIn = 0.24 + pow(h1, 0.65) * 0.38;
+          float ang = h2 * 6.2831853 + spinAng * (1.45 - rIn * 0.65) + gArm * 0.45;
+          localP = vec3(cos(ang) * rIn, (h6 - 0.5) * 0.14, sin(ang) * rIn);
+          cosmosMotifGlow = 0.52 + exp(-rIn * 1.8) * 0.32 + uClimax * 0.22;
         }
         float tiltX = 0.86 + (uPitch - 0.48) * 0.16;
         float tiltZ = 0.18 + uOrbitTilt * 0.18 + uVocalPan * 0.10;
         float cxM = cos(tiltX), sxM = sin(tiltX), czM = cos(tiltZ), szM = sin(tiltZ);
         vec3 rx = vec3(localP.x, localP.y * cxM - localP.z * sxM, localP.y * sxM + localP.z * cxM);
         vec3 pulsePos = vec3(rx.x * czM - rx.y * szM, rx.x * szM + rx.y * czM + 0.08, rx.z);
-        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;`,
-  `        // MOTIF 3: PULSAR — Neutron Star with Bipolar Helical Stardust Jets + Magnetosphere
+        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;
+
+        // ORBIT 2: Dual Intersecting Polar-Ring Galaxy Orbits
+        float isPolar = step(0.50, h5);
+        float pAng = h1 * 6.2831853 + mix(uOrbitPhase * 0.40 + slowT * 0.12, uOrbitPhase * 0.28 + slowT * 0.09, isPolar);
+        float pRad = mix(0.76, 0.94, isPolar) + macroOpen * 0.12 + gArm * 0.10;
+        vec3 pLoc = vec3(cos(pAng) * pRad, (h6 - 0.5) * 0.075 + sin(pAng * 2.0 - slowT) * 0.025, sin(pAng) * pRad);
+        float pTX = mix(0.42, 1.18, isPolar) + (uPitch - 0.48) * 0.14;
+        float pTZ = mix(0.38, -0.58, isPolar) + uOrbitTilt * 0.16;
+        float cpX = cos(pTX), spX = sin(pTX), cpZ = cos(pTZ), spZ = sin(pTZ);
+        vec3 pZ = vec3(pLoc.x * cpZ - pLoc.y * spZ, pLoc.x * spZ + pLoc.y * cpZ, pLoc.z);
+        vec3 orbitPos = vec3(pZ.x, pZ.y * cpX - pZ.z * spX + 0.08, pZ.y * spX + pZ.z * cpX);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;
+        float orbitMotifGlow = 0.56 + exp(-pow(gArm * 1.75, 2.0)) * (0.54 + uHammer * 0.34);`,
+  `        // MOTIF 3: PULSAR — PULSE: Fast Helical Jets + Magnetosphere | ORBIT: Precessing Bipolar Aurora Arcs + Debris Ring
         float isCoreBulge = 0.0;
         float isClusterKnot = step(0.90, h5);
         float isJet = 1.0 - step(0.46, h5);
@@ -564,22 +582,45 @@ const COSMOS_MOTIF_GLSL = [
         float czM = cos(precZ), szM = sin(precZ), cxM = cos(precX), sxM = sin(precX);
         vec3 rz = vec3(localP.x * czM - localP.y * szM, localP.x * szM + localP.y * czM, localP.z);
         vec3 pulsePos = vec3(rz.x, rz.y * cxM - rz.z * sxM + 0.08, rz.y * sxM + rz.z * cxM);
-        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;`,
-  `        // MOTIF 4: HORIZON — Relativistic Accretion Disk + Upper/Lower Gravitational Lensing Arcs
+        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;
+
+        // ORBIT 3: Slowly Precessing Wide Magnetic Dipole Aurora Loops + Equatorial Debris Ring
+        vec3 oLoc;
+        float orbitMotifGlow;
+        if (isJet > 0.5) {
+          float loopPhi = h1 * 6.2831853 + uOrbitPhase * 0.28 + slowT * 0.10;
+          float lat = (h2 - 0.5) * 2.55;
+          float cosL = cos(lat);
+          float lR = (0.76 + macroOpen * 0.14 + (h3 - 0.5) * 0.18) * cosL * cosL;
+          oLoc = vec3(cos(loopPhi) * lR, sin(lat) * (0.76 + macroOpen * 0.14) * cosL, sin(loopPhi) * lR);
+          orbitMotifGlow = 0.46 + exp(-abs(lat) * 1.4) * (0.54 + uHammer * 0.45);
+        } else {
+          float eqAng = h1 * 6.2831853 + uOrbitPhase * 0.36 + slowT * 0.12;
+          float eqR = 0.88 + macroOpen * 0.12 + gArm * 0.11;
+          oLoc = vec3(cos(eqAng) * eqR, (h6 - 0.5) * 0.065, sin(eqAng) * eqR);
+          orbitMotifGlow = 0.52 + exp(-pow(gArm * 1.8, 2.0)) * 0.48;
+        }
+        float opZ = -0.36 + sin(slowT * 0.55) * 0.16 + uVocalPan * 0.10;
+        float opX = 0.46 + (uPitch - 0.48) * 0.14;
+        float copZ = cos(opZ), sopZ = sin(opZ), copX = cos(opX), sopX = sin(opX);
+        vec3 oZ = vec3(oLoc.x * copZ - oLoc.y * sopZ, oLoc.x * sopZ + oLoc.y * copZ, oLoc.z);
+        vec3 orbitPos = vec3(oZ.x, oZ.y * copX - oZ.z * sopX + 0.08, oZ.y * sopX + oZ.z * copX);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;`,
+  `        // MOTIF 4: HORIZON — PULSE: Relativistic Accretion Disk + Flowing Lensing Photon Arcs | ORBIT: Wide Photon-Sphere Orbit
         float isCoreBulge = 0.0;
         float isClusterKnot = step(0.90, h5);
-        float isDisk = 1.0 - step(0.64, h5);
+        float isDisk = 1.0 - step(0.66, h5);
         float rNorm = pow(h1, 0.72);
         float gArm = (h2 + h3 - 1.0);
-        float spinFast = uOrbitPhase * 0.82 + slowT * 0.22;
+        float spinFast = uOrbitPhase * 0.82 + slowT * 0.24;
         float pulseWaveEnv = (uWavePhase >= 0.0) ? exp(-pow((0.28 + rNorm * 0.88 - (0.30 + uWavePhase * 0.92)) / 0.18, 2.0)) * uWaveAmp : 0.0;
         vec3 pulsePos;
         float cosmosMotifGlow;
         if (isDisk > 0.5) {
-          float rDisk = 0.46 + rNorm * (0.78 + macroOpen * 0.14);
+          float rDisk = 0.48 + rNorm * (0.76 + macroOpen * 0.14);
           float kepler = 1.0 + (1.0 - rNorm) * 1.15;
           float ang = h2 * 6.2831853 + spinFast * kepler;
-          float thick = (h6 - 0.5) * (0.045 + rNorm * 0.065);
+          float thick = (h6 - 0.5) * (0.048 + rNorm * 0.068);
           vec3 dLoc = vec3(cos(ang) * rDisk, thick, sin(ang) * rDisk);
           float tX = 1.24 + (uPitch - 0.48) * 0.12;
           float tZ = -0.14 + uOrbitTilt * 0.14 + uVocalPan * 0.08;
@@ -590,35 +631,64 @@ const COSMOS_MOTIF_GLSL = [
           float innerHeat = exp(-rNorm * 3.2) * (0.65 + uClimax * 0.45 + uOstinato * 0.35);
           cosmosMotifGlow = (0.44 + innerHeat + uKickFlare * 0.32) * doppler;
         } else {
+          // Flowing relativistic photon stream wrapping continuously around upper/lower lensing arcs (zero static freeze!)
           float arcSign = step(0.5, fract(h5 * 17.3)) * 2.0 - 1.0;
-          float theta = (h1 * 2.0 - 1.0) * 1.38;
-          float rArc = 0.54 + pow(h2, 1.35) * (0.24 + macroOpen * 0.08);
+          float streamPhase = fract(h1 + spinFast * 0.16 * (0.75 + h3 * 0.5));
+          float theta = (streamPhase * 2.0 - 1.0) * 1.42;
+          float arcFade = smoothstep(0.0, 0.18, streamPhase) * smoothstep(1.0, 0.82, streamPhase);
+          float rArc = 0.58 + pow(h2, 1.25) * (0.26 + macroOpen * 0.08);
           float arcAng = (arcSign > 0.0 ? 1.5707963 : -1.5707963) + theta;
-          float arcDrift = sin(theta * 3.0 + spinFast * 0.8) * 0.018;
-          pulsePos = vec3(cos(arcAng) * (rArc + arcDrift), sin(arcAng) * (rArc + arcDrift) * 0.92 + 0.08, (h6 - 0.5) * 0.16 - 0.08);
-          float photonEdge = exp(-h2 * 3.0);
-          cosmosMotifGlow = 0.48 + photonEdge * (0.74 + uOstinato * 0.38 + uClimax * 0.35);
+          float arcDrift = sin(theta * 3.0 + spinFast * 0.9) * 0.024;
+          pulsePos = vec3(cos(arcAng) * (rArc + arcDrift), sin(arcAng) * (rArc + arcDrift) * 0.92 + 0.08, (h6 - 0.5) * 0.18 - 0.08);
+          float photonEdge = exp(-h2 * 2.6);
+          cosmosMotifGlow = (0.44 + photonEdge * (0.76 + uOstinato * 0.38 + uClimax * 0.35)) * (0.35 + 0.65 * arcFade);
         }
-        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;`,
-  `        // MOTIF 5: NEBULA — Serene Bipolar Planetary Nebula Shell & Harmonic Filaments
+        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;
+
+        // ORBIT 4: Wide Sweeping Photon-Sphere Outer Orbit + Relativistic Lensed Star Ring
+        float isLensOrbit = step(0.62, h5);
+        float hoAng = h1 * 6.2831853 + mix(uOrbitPhase * 0.44 + slowT * 0.14, uOrbitPhase * 0.26 + slowT * 0.10, isLensOrbit);
+        float hoR = mix(0.84, 0.72, isLensOrbit) + macroOpen * 0.12 + gArm * 0.11;
+        vec3 hoLoc = vec3(cos(hoAng) * hoR, (h6 - 0.5) * 0.075, sin(hoAng) * hoR);
+        float hoTX = mix(1.08, 0.34, isLensOrbit) + (uPitch - 0.48) * 0.12;
+        float hoTZ = mix(-0.18, 0.24, isLensOrbit) + uOrbitTilt * 0.16;
+        float choX = cos(hoTX), shoX = sin(hoTX), choZ = cos(hoTZ), shoZ = sin(hoTZ);
+        vec3 hoZ = vec3(hoLoc.x * choZ - hoLoc.y * shoZ, hoLoc.x * shoZ + hoLoc.y * choZ, hoLoc.z);
+        vec3 orbitPos = vec3(hoZ.x, hoZ.y * choX - hoZ.z * shoX + 0.08, hoZ.y * shoX + hoZ.z * choX);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.16;
+        float doppO = 0.84 + 0.30 * clamp(-orbitPos.x, -1.0, 1.0);
+        float orbitMotifGlow = (0.50 + exp(-pow(gArm * 1.75, 2.0)) * (0.52 + uOstinato * 0.30)) * doppO;`,
+  `        // MOTIF 5: NEBULA — PULSE: Serene Bipolar Planetary Nebula Shell | ORBIT: 3-Layer Gossamer Cosmic Veil Shells
         float isCoreBulge = 0.0;
         float isClusterKnot = step(0.90, h5);
         float rNorm = pow(h3, 0.85);
         float gArm = (h2 + h3 - 1.0);
-        float spinSlow = uOrbitPhase * 0.18 + slowT * 0.08;
+        float spinSlow = uOrbitPhase * 0.18 + slowT * 0.09;
         float pulseWaveEnv = (uWavePhase >= 0.0) ? exp(-pow((0.28 + rNorm * 0.88 - (0.30 + uWavePhase * 0.92)) / 0.18, 2.0)) * uWaveAmp : 0.0;
         float theta = h1 * 6.2831853 + spinSlow;
         float phi = acos(clamp(h2 * 2.0 - 1.0, -1.0, 1.0));
         float pinch = 0.72 + 0.38 * pow(abs(cos(phi)), 1.4);
         float fil = sin(phi * 5.0 + theta * 3.0 - slowT * 0.5) * 0.08 + cos(phi * 7.0 - theta * 2.0) * 0.05;
-        float shellR = (0.56 + rNorm * 0.42 + macroOpen * 0.10 + uReverbTail * 0.08) * pinch + fil;
+        float shellR = (0.58 + rNorm * 0.42 + macroOpen * 0.10 + uReverbTail * 0.08) * pinch + fil;
         vec3 nLoc = vec3(sin(phi) * cos(theta) * shellR, cos(phi) * shellR * 1.08, sin(phi) * sin(theta) * shellR);
         float tZ = 0.22 + uVocalPan * 0.14;
         float czM = cos(tZ), szM = sin(tZ);
         vec3 pulsePos = vec3(nLoc.x * czM - nLoc.y * szM, nLoc.x * szM + nLoc.y * czM + 0.08, nLoc.z);
         if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.14;
         float filRidge = 0.5 + 0.5 * sin(phi * 6.0 + theta * 4.0);
-        float cosmosMotifGlow = 0.44 + filRidge * (0.48 + uVocal * 0.38 + uReverbTail * 0.32 + uClimax * 0.24);`,
+        float cosmosMotifGlow = 0.44 + filRidge * (0.48 + uVocal * 0.38 + uReverbTail * 0.32 + uClimax * 0.24);
+
+        // ORBIT 5: 3-Layer Drifting Gossamer Nebula Veils at Distinct Inclinations & Speeds
+        float shellId = floor(h5 * 3.0);
+        float oTheta = h1 * 6.2831853 + uOrbitPhase * (0.24 - shellId * 0.055) + slowT * (0.11 + shellId * 0.04);
+        float oPhi = acos(clamp(h2 * 2.0 - 1.0, -1.0, 1.0));
+        float oRad = 0.64 + shellId * 0.16 + macroOpen * 0.10 + sin(oPhi * 4.0 + oTheta * 2.0 - slowT * 0.4) * 0.055;
+        vec3 onLoc = vec3(sin(oPhi) * cos(oTheta) * oRad, cos(oPhi) * oRad * 0.88, sin(oPhi) * sin(oTheta) * oRad);
+        float onTZ = -0.35 + shellId * 0.42 + uVocalPan * 0.12;
+        float conZ = cos(onTZ), sonZ = sin(onTZ);
+        vec3 orbitPos = vec3(onLoc.x * conZ - onLoc.y * sonZ, onLoc.x * sonZ + onLoc.y * conZ + 0.08, onLoc.z);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.15;
+        float orbitMotifGlow = 0.46 + (0.5 + 0.5 * sin(oPhi * 5.0 + oTheta * 3.0)) * (0.46 + uVocal * 0.34 + uReverbTail * 0.28);`,
 ];
 
 function buildCosmosVert(motifId) {

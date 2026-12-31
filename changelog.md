@@ -2,6 +2,19 @@
 
 All notable changes to MERIDIAN MONOLITH (Web / PWA + Android WebView) are recorded here.
 
+## Phase 3.35 (v3.35.0 / versionCode 37) - 2026-12-31
+- **Modified Files**:
+  - `index.html`, `styles.css`, `state-and-storage.js`, `shaders-relief.js`, `shaders-cosmos.js`, `renderer-webgl.js`, `ui-controller.js`, `changelog.md`
+  - `android/app/build.gradle.kts`, `android/app/src/main/assets/*` (all 9 web files synced)
+- **Changes**:
+  - Eliminated unnatural fixed square/circle/spoke particle artifacts: replaced linear-correlated `h1..h6` hashes with 2-stage non-linear decorrelated hashing, removed square `stillPos` and `uQuietGlide` square deformation (now serene elliptical halo + smooth luminance dimming), replaced hard `RING` 8-spokes & static center circle with curved spiral dust filaments and differentially rotating core cloud, and added continuous tangential photon stream drift to `HORIZON` lensing arcs.
+  - Added bespoke `ORBIT` versions (`orbitPos` + `orbitMotifGlow`) to all 6 celestial motifs (`SPIRAL`, `BARRED`, `RING`, `PULSAR`, `HORIZON`, `NEBULA`), and updated `COSMOS` selection in `ui-controller.js` so switching motifs preserves `ORBIT` mode instead of forcing `PULSE`.
+  - Added independent **`TRUE`** toggle button (`#btn-true` in `.sheet-row-4`) for 1:1 faithful original artwork rendering: zero chromatic phase-shift, zero wavy border distortion (`contourWave`), zero color grading / glow blowout (soft highlight roll-off above `0.86`, gain capped at `<= 1.0`), and subtle natural artwork-harmonized stardust.
+- **Verification**:
+  - Concatenated all 7 JS modules in `<script>` load order and validated syntax + zero top-level collisions via Node `new Function`.
+  - Audited GLSL uniforms, varyings, `precision highp float` parity, and per-motif `pulsePos`/`orbitPos`/`cosmosMotifGlow`/`orbitMotifGlow` declarations across all 8 WebGL programs.
+  - Verified permanent ban list, Kotlin brace/paren balance, and byte-for-byte sync to `android/app/src/main/assets/`.
+
 ## Phase 3.34 (v3.34.0 / versionCode 36) - 2026-12-30
 - **Modified / Added Files**:
   - `index.html`, `styles.css`, `shaders-relief.js`, `shaders-cosmos.js`, `state-and-storage.js`, `audio-engine.js`, `geometry-sampler.js`, `renderer-webgl.js`, `ui-controller.js`, `changelog.md`

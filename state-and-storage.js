@@ -19,6 +19,7 @@
     tierIdx: 1,
     bgCut: true,
     compMode: false,
+    trueColor: false,
     lum: 0.82,
     den: 1.00,
     sen: 0.70,
@@ -90,6 +91,7 @@
   const btnAud = document.getElementById('btn-aud');
   const btnBgCut = document.getElementById('btn-bgcut');
   const btnComp = document.getElementById('btn-comp');
+  const btnTrue = document.getElementById('btn-true');
   const btnMotion = document.getElementById('btn-motion');
   const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
@@ -333,7 +335,7 @@
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
         tx.objectStore('settings').put({
-          id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode,
+          id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode, trueColor: state.trueColor,
           lum: state.lum, den: state.den, sen: state.sen,
           pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs
         });

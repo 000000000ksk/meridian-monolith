@@ -143,7 +143,8 @@ function extractPointLocs(prog) {
     uHammer: gl.getUniformLocation(prog, 'uHammer'),
     uInstPitch: gl.getUniformLocation(prog, 'uInstPitch'),
     uPitchVel: gl.getUniformLocation(prog, 'uPitchVel'),
-    uOstinato: gl.getUniformLocation(prog, 'uOstinato')
+    uOstinato: gl.getUniformLocation(prog, 'uOstinato'),
+    uTrueColor: gl.getUniformLocation(prog, 'uTrueColor')
   };
 }
 
@@ -258,7 +259,8 @@ function initWebGL() {
       uHammer: gl.getUniformLocation(reliefProg, 'uHammer'),
       uInstPitch: gl.getUniformLocation(reliefProg, 'uInstPitch'),
       uPitchVel: gl.getUniformLocation(reliefProg, 'uPitchVel'),
-      uOstinato: gl.getUniformLocation(reliefProg, 'uOstinato')
+      uOstinato: gl.getUniformLocation(reliefProg, 'uOstinato'),
+      uTrueColor: gl.getUniformLocation(reliefProg, 'uTrueColor')
     };
   } else {
     reportGlErrorOnce();
@@ -476,6 +478,7 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uInstPitch, audioMetrics.instPitch);
     gl.uniform1f(activeLocs.uPitchVel, audioMetrics.pitchVel);
     gl.uniform1f(activeLocs.uOstinato, audioMetrics.ostinato);
+    gl.uniform1f(activeLocs.uTrueColor, state.trueColor ? 1.0 : 0.0);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
@@ -545,6 +548,7 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uInstPitch, audioMetrics.instPitch);
     gl.uniform1f(rLocs.uPitchVel, audioMetrics.pitchVel);
     gl.uniform1f(rLocs.uOstinato, audioMetrics.ostinato);
+    gl.uniform1f(rLocs.uTrueColor, state.trueColor ? 1.0 : 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

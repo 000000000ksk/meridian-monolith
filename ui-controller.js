@@ -58,9 +58,10 @@
     motionText.textContent = MOTION_MODES[state.motionMode];
     btnBgCut.classList.toggle('is-active', state.bgCut);
     btnComp.classList.toggle('is-active', state.compMode);
+    if (btnTrue) btnTrue.classList.toggle('is-active', state.trueColor);
 
     trackTitle.textContent = state.audioTitle || state.specimenName;
-    trackSub.textContent = PRESET_NAMES[state.preset];
+    trackSub.textContent = state.trueColor ? ('TRUE · ' + PRESET_NAMES[state.preset]) : PRESET_NAMES[state.preset];
 
     presetBtns.forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.presetBtn) === state.preset);
@@ -677,6 +678,16 @@
     showToast(state.compMode ? 'Space · COMP (補色)' : 'Space · SYNC (同調)');
   });
 
+  if (btnTrue) {
+    btnTrue.addEventListener('click', () => {
+      haptic(6);
+      state.trueColor = !state.trueColor;
+      syncUIState();
+      savePrefsToIDB();
+      showToast(state.trueColor ? 'Artwork · TRUE (原画忠実)' : 'Artwork · STYLED');
+    });
+  }
+
   btnMotion.addEventListener('click', () => {
     haptic(6);
     state.motionMode = (state.motionMode + 1) % MOTION_MODES.length;
@@ -724,7 +735,7 @@
         state.cosmosMode = next;
         state.cosmosMix = 0.0;
       }
-      if (state.motionMode !== 0) state.motionMode = 0;
+      if (state.motionMode === 2) state.motionMode = 0;
       syncUIState();
       showToast('COSMOS · ' + COSMOS_NAMES[state.cosmosMode]);
       savePrefsToIDB();
@@ -810,6 +821,7 @@
         if (typeof prefs.tierIdx === 'number') state.tierIdx = prefs.tierIdx % TIERS.length;
         if (typeof prefs.bgCut === 'boolean') state.bgCut = prefs.bgCut;
         if (typeof prefs.compMode === 'boolean') state.compMode = prefs.compMode;
+        if (typeof prefs.trueColor === 'boolean') state.trueColor = prefs.trueColor;
         if (typeof prefs.lum === 'number') state.lum = Math.max(0.25, prefs.lum);
         if (typeof prefs.den === 'number') state.den = prefs.den;
         if (typeof prefs.sen === 'number') state.sen = prefs.sen;

@@ -67,6 +67,7 @@ const RELIEF_FRAG = `
     uniform float uInstPitch;
     uniform float uPitchVel;
     uniform float uOstinato;
+    uniform float uTrueColor;
     uniform float uCosmosFrom;
     uniform float uCosmosTo;
     uniform float uCosmosMix;
@@ -201,7 +202,8 @@ const RELIEF_FRAG = `
       vec2 edgeDir = length(grad) > 0.001 ? normalize(grad) : panDir;
       vec2 phaseDir = normalize(mix(panDir, edgeDir, 0.52));
       float presetPhaseScale = uPreset >= 4.5 ? 0.55 : (uPreset >= 3.5 ? 0.75 : 1.0);
-      float phaseMag = (0.0006 + phaseEnergy * 0.0088) * presetPhaseScale * prismAllowed;
+      float trueBypass = clamp(uTrueColor, 0.0, 1.0);
+      float phaseMag = (0.0006 + phaseEnergy * 0.0088) * presetPhaseScale * prismAllowed * (1.0 - trueBypass);
       vec2 phaseShift = phaseDir * phaseMag * contourWeight;
       vec3 prismRgb = vec3(
         texture2D(uTex, clamp(uvP + phaseShift, 0.0, 1.0)).r,
@@ -209,15 +211,16 @@ const RELIEF_FRAG = `
         texture2D(uTex, clamp(uvP - phaseShift, 0.0, 1.0)).b
       );
       vec3 prismDiff = abs(prismRgb - baseRgb);
-      vec3 rgb = mix(baseRgb, prismRgb, contourWeight * clamp(0.24 + phaseEnergy * 0.64, 0.0, 0.95) * clamp(prismAllowed, 0.0, 1.0));
-      rgb = clamp(rgb + prismDiff * (0.30 + phaseEnergy * 0.72) * contourWeight * prismAllowed, 0.0, 1.15);
+      float effPrismAllow = prismAllowed * (1.0 - trueBypass);
+      vec3 rgb = mix(baseRgb, prismRgb, contourWeight * clamp(0.24 + phaseEnergy * 0.64, 0.0, 0.95) * clamp(effPrismAllow, 0.0, 1.0));
+      rgb = clamp(rgb + prismDiff * (0.30 + phaseEnergy * 0.72) * contourWeight * effPrismAllow, 0.0, 1.15);
 
-      // Refined Classical Ivory-Gold Specular Rim & Vocal Pearl Breath + Instant Pitch-Height Hammer Focus
+      // Refined Classical Ivory-Gold Specular Rim & Vocal Pearl Breath + Instant Pitch-Height Hammer Focus (disabled in TRUE mode)
       float noteY = 1.0 - uvP.y;
       float pitchBand = exp(-pow((noteY - uInstPitch) * 3.8, 2.0));
-      float hammerFocus = uHammer * (0.28 + 0.72 * pitchBand) * contourWeight * stillAtten;
-      float classicSheen = (uGenreW.x * (0.14 + uOstinato * 0.34 + uClimax * 0.22) + hammerFocus * (0.55 + uGenreW.x * 0.45)) * contourWeight * stillAtten;
-      float vocalPearl = uGenreW.z * (0.08 + uVocal * 0.22 + uSustain * 0.14) * contourWeight * stillAtten;
+      float hammerFocus = uHammer * (0.28 + 0.72 * pitchBand) * contourWeight * stillAtten * (1.0 - trueBypass);
+      float classicSheen = (uGenreW.x * (0.14 + uOstinato * 0.34 + uClimax * 0.22) + hammerFocus * (0.55 + uGenreW.x * 0.45)) * contourWeight * stillAtten * (1.0 - trueBypass);
+      float vocalPearl = uGenreW.z * (0.08 + uVocal * 0.22 + uSustain * 0.14) * contourWeight * stillAtten * (1.0 - trueBypass);
       vec3 ivoryGold = mix(vec3(1.00, 0.91, 0.74), vec3(0.92, 0.96, 1.00), uInstPitch);
       rgb = clamp(rgb + ivoryGold * classicSheen * 0.42 + vec3(0.95, 0.97, 1.00) * vocalPearl * 0.30, 0.0, 1.16);
 
@@ -243,10 +246,10 @@ const RELIEF_FRAG = `
       float waveMid = sin(theta * 5.0 + uBeatClock * 1.15 + uPitch * 3.8) * (uVocal * 0.022 + uMid * 0.016);
       float hiLobes = 8.0 + floor(uPitch * 4.0);
       float waveHigh = sin(theta * hiLobes - uBeatClock * 1.9 - uTime * 1.1) * (uTreble * 0.012 + uPluck * 0.018);
-      float contourWave = waveBreath + waveBass + waveMid + waveHigh;
-      vec2 q = abs(uvC) - vec2(0.79 + contourWave);
+      float contourWave = (waveBreath + waveBass + waveMid + waveHigh) * (1.0 - trueBypass);
+      vec2 q = abs(uvC) - vec2(mix(0.79, 0.94, trueBypass) + contourWave);
       float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-      float edgeFeather = mix(0.16, 0.34, clamp(uClimax * 0.62 + uSilk * 0.44 + uOnset * 0.34, 0.0, 1.0));
+      float edgeFeather = mix(mix(0.16, 0.34, clamp(uClimax * 0.62 + uSilk * 0.44 + uOnset * 0.34, 0.0, 1.0)), 0.045, trueBypass);
       float softFrameFade = 1.0 - smoothstep(0.01, edgeFeather, boxDist);
 
       float diag = dot(p, vec2(0.58, 0.81)) * 0.22 + 0.22;
@@ -258,17 +261,25 @@ const RELIEF_FRAG = `
       float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25)
         + (uOnset + uPluck * 0.72) * edge * (uMotion > 1.5 ? 0.30 : 0.44);
 
-      vec3 graded = gradeGem(rgb, luma, p, edge, glint);
-      // Vocal/mid-range inner breathing glow & quiet-to-loud dynamic contrast
+      vec3 styledGraded = gradeGem(rgb, luma, p, edge, glint);
       float vocalGlow = uMotion < 0.5
         ? (0.92 + uMid * 0.22 + uDyn * 0.16)
         : (uMotion < 1.5 ? (0.88 + uMid * 0.30 + uDyn * 0.20) : (0.90 + uMid * 0.20));
-      graded *= vocalGlow;
+      styledGraded *= vocalGlow;
       float stria = 0.988 + 0.012 * sin(uvP.y * 240.0 + uvP.x * 16.0);
-      graded *= stria;
+      styledGraded *= stria;
+      // TRUE mode: 1:1 faithful original color with gentle anti-blowout highlight protection
+      vec3 trueRgb = baseRgb;
+      float truePeak = max(trueRgb.r, max(trueRgb.g, trueRgb.b));
+      if (truePeak > 0.86) {
+        float rolled = 0.86 + (truePeak - 0.86) / (1.0 + (truePeak - 0.86) * 2.2);
+        trueRgb *= rolled / max(0.0001, truePeak);
+      }
+      vec3 graded = mix(styledGraded, trueRgb, trueBypass);
 
-      float solidCore = smoothstep(0.06, 0.35, softFrameFade) * darkMask * bgMask * transMask;
-      float alpha = darkMask * bgMask * softFrameFade * transMask * (0.68 + luma * 0.26 + edge * 0.14) * (0.62 + uLum * 0.48);
+      float effDarkMask = mix(darkMask, 1.0, trueBypass * (1.0 - uCutBg));
+      float solidCore = smoothstep(0.06, 0.35, softFrameFade) * effDarkMask * bgMask * transMask;
+      float alpha = effDarkMask * bgMask * softFrameFade * transMask * mix((0.68 + luma * 0.26 + edge * 0.14) * (0.62 + uLum * 0.48), 0.985, trueBypass);
       alpha = clamp(max(alpha, solidCore * 0.96), 0.0, 0.985);
       return vec4(graded * alpha, alpha);
     }
@@ -281,7 +292,8 @@ const RELIEF_FRAG = `
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
 
       vec4 texC = texture2D(uTex, uv);
-      float reflPrismAllow = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.15, 0.0, 1.15);
+      float reflTrueBypass = clamp(uTrueColor, 0.0, 1.0);
+      float reflPrismAllow = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.15, 0.0, 1.15) * (1.0 - reflTrueBypass);
       float reflPhaseMag = (0.0005 + (uBass * 0.38 + uDrumHit * 0.55 + uKick * 0.42 + uClimax * 0.30) * 0.0075) * (1.0 - uModeW.z * 0.85) * reflPrismAllow;
       vec2 reflShift = vec2(reflPhaseMag, reflPhaseMag * 0.35);
       vec3 reflPrism = vec3(
@@ -298,11 +310,12 @@ const RELIEF_FRAG = `
       float bgMask = mix(1.0, smoothstep(uBgTol * 0.72, uBgTol * 1.45, bgDist + sat * 0.85), uCutBg);
       vec2 uvRC = (uv - 0.5) * 2.0;
       float rTheta = atan(uvRC.y, uvRC.x);
-      float rWave = sin(rTheta * 3.0 - uTime * 1.45) * (uBass * 0.036) + sin(rTheta * 2.0 + uTime * 0.65) * (0.012 + uSilk * 0.018);
-      vec2 q = abs(uvRC) - vec2(0.80 + rWave);
-      float softFrameFade = 1.0 - smoothstep(0.01, 0.22, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
+      float rWave = (sin(rTheta * 3.0 - uTime * 1.45) * (uBass * 0.036) + sin(rTheta * 2.0 + uTime * 0.65) * (0.012 + uSilk * 0.018)) * (1.0 - reflTrueBypass);
+      vec2 q = abs(uvRC) - vec2(mix(0.80, 0.94, reflTrueBypass) + rWave);
+      float softFrameFade = 1.0 - smoothstep(0.01, mix(0.22, 0.05, reflTrueBypass), length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
 
-      vec3 graded = gradeGem(reflRgb, luma, p, reflEdge * 0.45, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
+      vec3 styledRefl = gradeGem(reflRgb, luma, p, reflEdge * 0.45, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
+      vec3 graded = mix(styledRefl, texC.rgb * 0.82, reflTrueBypass);
       float lowPitchBoost = 1.0 + max(0.0, 0.55 - uPitch) * 0.55;
       float reflGain = (uPreset >= 2.5 ? 0.52 : 0.42) * lowPitchBoost;
       float alpha = darkMask * bgMask * softFrameFade * (0.34 + luma * 0.34) * (0.48 + uLum * 0.62) * reflGain;
@@ -330,7 +343,7 @@ const RELIEF_FRAG = `
       // Phase 3.19: Low-frequency acoustic heat-haze refraction around specimen perimeter (keeps core crisp)
       vec2 sp = p - vec2(0.0, 0.08) + specimenPan;
       float spRad = length(sp);
-      float hazeMask = smoothstep(0.32, 0.82, spRad) * uHeatHaze;
+      float hazeMask = smoothstep(0.32, 0.82, spRad) * uHeatHaze * (1.0 - uTrueColor);
       vec2 hazeDisp = vec2(
         sin(sp.y * 16.0 - uTime * 7.2 + uOrbitPhase * 2.0),
         cos(sp.x * 15.0 + uTime * 6.4 - uOrbitPhase * 1.7)
@@ -361,12 +374,13 @@ const RELIEF_FRAG = `
       vec3 tempTint = mix(vec3(1.10, 0.95, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
       spaceHue *= tempTint;
 
-      // Phase 3.29: Soft-knee highlight protection (prevents blown-out white frames & faces)
+      // Phase 3.29 + 3.35: Soft-knee highlight protection & TRUE 1:1 no-blowout bypass
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
-      float stageGain = mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + uKickFlare * 0.08 * eyeCare;
+      float stageGain = mix(mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + uKickFlare * 0.08 * eyeCare, 1.0, uTrueColor);
       mainCol.rgb *= stageGain;
-      mainCol.rgb = mainCol.rgb / (1.0 + max(vec3(0.0), mainCol.rgb - 0.70) * 0.68);
-      reflCol.rgb *= mix(0.76, 0.76 + 0.32 * eyeCare, uStageLight) + uKickFlare * 0.18;
+      vec3 softMain = mainCol.rgb / (1.0 + max(vec3(0.0), mainCol.rgb - 0.70) * 0.68);
+      mainCol.rgb = mix(softMain, min(mainCol.rgb, vec3(0.96)), uTrueColor);
+      reflCol.rgb *= mix(mix(0.76, 0.76 + 0.32 * eyeCare, uStageLight) + uKickFlare * 0.18, 0.78, uTrueColor);
 
       // Phase 3.21: ZERO shader fog/smudge — pure #030304 OLED jet-black void (only specimen + obsidian mirror + crisp stardust)
       vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);

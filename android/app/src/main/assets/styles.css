@@ -223,6 +223,12 @@
     gap: 6px;
   }
 
+  .sheet-row-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+
   .pill-btn {
     width: 100%;
     min-width: 0;
