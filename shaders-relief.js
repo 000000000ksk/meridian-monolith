@@ -70,6 +70,7 @@ const RELIEF_FRAG = `
     uniform float uTrueColor;
     uniform float uSharpQuality;
     uniform float uViewportH;
+    uniform vec2 uTexSize;
     uniform float uCosmosFrom;
     uniform float uCosmosTo;
     uniform float uCosmosMix;
@@ -169,29 +170,37 @@ const RELIEF_FRAG = `
 
       if (uvP.x < 0.0 || uvP.x > 1.0 || uvP.y < 0.0 || uvP.y > 1.0) return vec4(0.0);
 
-      // Phase 3.38: Print-sharp 8-Neighbor Diagonal-Weighted CAS (BAL/ULT) / 4-Tap Fast CAS (ECO)
-      // Flat areas (faces/fills) stay 100% crisp & unshifted; diagonal edges gain crisp detail with zero ringing
-      vec4 texC = texture2D(uTex, uvP);
-      float invPx = clamp(1.0 / max(512.0, uViewportH * 0.85), 0.00055, 0.00125);
-      vec2 px = vec2(invPx);
-      vec3 cL = texture2D(uTex, clamp(uvP - vec2(px.x, 0.0), 0.0, 1.0)).rgb;
-      vec3 cR = texture2D(uTex, clamp(uvP + vec2(px.x, 0.0), 0.0, 1.0)).rgb;
-      vec3 cU = texture2D(uTex, clamp(uvP - vec2(0.0, px.y), 0.0, 1.0)).rgb;
-      vec3 cD = texture2D(uTex, clamp(uvP + vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      // Phase 3.40: Zero-extra-fetch Cubic-Hermite Upscale for low-res covers + Resolution-Adaptive 8-Neighbor CAS
+      vec2 safeTs = max(uTexSize, vec2(256.0));
+      float minTs = min(safeTs.x, safeTs.y);
+      float lowResFactor = smoothstep(1150.0, 420.0, minTs);
+      vec2 texGrid = uvP * safeTs + 0.5;
+      vec2 texI = floor(texGrid);
+      vec2 texF = fract(texGrid);
+      vec2 cubicF = texF * texF * (3.0 - 2.0 * texF);
+      vec2 uvSample = clamp(mix(uvP, (texI + cubicF - 0.5) / safeTs, lowResFactor * 0.72), 0.0, 1.0);
+
+      vec4 texC = texture2D(uTex, uvSample);
+      float invPx = clamp(1.0 / max(512.0, uViewportH * 0.85), 0.00050, 0.00125);
+      vec2 px = max(vec2(invPx), (1.0 / safeTs) * 0.92);
+      vec3 cL = texture2D(uTex, clamp(uvSample - vec2(px.x, 0.0), 0.0, 1.0)).rgb;
+      vec3 cR = texture2D(uTex, clamp(uvSample + vec2(px.x, 0.0), 0.0, 1.0)).rgb;
+      vec3 cU = texture2D(uTex, clamp(uvSample - vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      vec3 cD = texture2D(uTex, clamp(uvSample + vec2(0.0, px.y), 0.0, 1.0)).rgb;
       vec3 loRgb = min(texC.rgb, min(min(cL, cR), min(cU, cD)));
       vec3 hiRgb = max(texC.rgb, max(max(cL, cR), max(cU, cD)));
       vec3 avgRgb = (cL + cR + cU + cD) * 0.25;
-      float sharpAmt = 0.42;
+      float sharpAmt = 0.44 + lowResFactor * 0.12;
       if (uSharpQuality > 0.25) {
         vec2 dpx = px * 0.92;
-        vec3 cUL = texture2D(uTex, clamp(uvP + vec2(-dpx.x, -dpx.y), 0.0, 1.0)).rgb;
-        vec3 cUR = texture2D(uTex, clamp(uvP + vec2( dpx.x, -dpx.y), 0.0, 1.0)).rgb;
-        vec3 cDL = texture2D(uTex, clamp(uvP + vec2(-dpx.x,  dpx.y), 0.0, 1.0)).rgb;
-        vec3 cDR = texture2D(uTex, clamp(uvP + vec2( dpx.x,  dpx.y), 0.0, 1.0)).rgb;
+        vec3 cUL = texture2D(uTex, clamp(uvSample + vec2(-dpx.x, -dpx.y), 0.0, 1.0)).rgb;
+        vec3 cUR = texture2D(uTex, clamp(uvSample + vec2( dpx.x, -dpx.y), 0.0, 1.0)).rgb;
+        vec3 cDL = texture2D(uTex, clamp(uvSample + vec2(-dpx.x,  dpx.y), 0.0, 1.0)).rgb;
+        vec3 cDR = texture2D(uTex, clamp(uvSample + vec2( dpx.x,  dpx.y), 0.0, 1.0)).rgb;
         loRgb = min(loRgb, min(min(cUL, cUR), min(cDL, cDR)));
         hiRgb = max(hiRgb, max(max(cUL, cUR), max(cDL, cDR)));
         avgRgb = ((cL + cR + cU + cD) * 2.0 + (cUL + cUR + cDL + cDR)) / 12.0;
-        sharpAmt = mix(0.46, 0.56, uSharpQuality) * mix(1.0, 0.88, clamp(uTrueColor, 0.0, 1.0));
+        sharpAmt = (mix(0.48, 0.58, uSharpQuality) + lowResFactor * 0.14) * mix(1.0, 0.90, clamp(uTrueColor, 0.0, 1.0));
       }
       vec3 baseRgb = clamp(texC.rgb + (texC.rgb - avgRgb) * sharpAmt, max(vec3(0.0), loRgb - 0.035), min(vec3(1.0), hiRgb + 0.035));
 
@@ -349,7 +358,9 @@ const RELIEF_FRAG = `
       float pulseScale = uKick * 0.054 + uKickFlare * 0.046 + uBass * 0.026 + uClimax * 0.032;
       float orbitScale = uClimax * 0.012 + uStageLight * 0.004;
       float scaleBreath = pulseScale * uModeW.x + orbitScale * uModeW.y;
-      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleBreath);
+      // Phase 3.40: Landscape tablet framing boost (fills tall vertical viewport gracefully at 1.00x zoom)
+      float landScaleBoost = (uAspect > 1.15) ? mix(1.0, 1.24, smoothstep(1.15, 1.50, uAspect)) : 1.0;
+      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * landScaleBoost * (1.0 + scaleBreath);
       vec2 p = world / scale;
       // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
       vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.072 + uBass * (uMotion > 1.5 ? 0.006 : 0.018) + uClimax * 0.014);

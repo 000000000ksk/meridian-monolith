@@ -265,7 +265,8 @@ function initWebGL() {
       uOstinato: gl.getUniformLocation(reliefProg, 'uOstinato'),
       uTrueColor: gl.getUniformLocation(reliefProg, 'uTrueColor'),
       uSharpQuality: gl.getUniformLocation(reliefProg, 'uSharpQuality'),
-      uViewportH: gl.getUniformLocation(reliefProg, 'uViewportH')
+      uViewportH: gl.getUniformLocation(reliefProg, 'uViewportH'),
+      uTexSize: gl.getUniformLocation(reliefProg, 'uTexSize')
     };
   } else {
     reportGlErrorOnce();
@@ -347,7 +348,7 @@ let adaptAvgMs = 16.6, adaptSlowSec = 0, adaptFastSec = 0, lastRenderPaintMs = 0
 function resizeCanvas() {
   if (!gl) return;
   const qp = (typeof getActiveQualityProfile === 'function') ? getActiveQualityProfile() : { dprMax: 2.0 };
-  const scale = state.adaptiveDpr ? Math.max(0.72, Math.min(1.0, state.adaptiveDprScale || 1.0)) : 1.0;
+  const scale = state.adaptiveDpr ? Math.max(0.84, Math.min(1.0, state.adaptiveDprScale || 1.0)) : 1.0;
   currentDpr = Math.max(0.9, Math.min(window.devicePixelRatio || 1, qp.dprMax) * scale);
   const w = Math.max(1, Math.floor(window.innerWidth * currentDpr));
   const h = Math.max(1, Math.floor(window.innerHeight * currentDpr));
@@ -385,8 +386,8 @@ function renderFrame(now) {
     if (adaptAvgMs > 23.5) {
       adaptSlowSec += dt;
       adaptFastSec = 0;
-      if (adaptSlowSec > 2.4 && state.adaptiveDprScale > 0.76) {
-        state.adaptiveDprScale = Math.max(0.75, state.adaptiveDprScale - 0.08);
+      if (adaptSlowSec > 2.6 && state.adaptiveDprScale > 0.86) {
+        state.adaptiveDprScale = Math.max(0.85, state.adaptiveDprScale - 0.06);
         adaptSlowSec = 0;
         resizeCanvas();
       }
@@ -601,6 +602,7 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uTrueColor, state.trueColor ? 1.0 : 0.0);
     gl.uniform1f(rLocs.uSharpQuality, qpDraw.sharpLevel);
     gl.uniform1f(rLocs.uViewportH, canvas.height || window.innerHeight || 720);
+    gl.uniform2f(rLocs.uTexSize, state.texW || 512, state.texH || 512);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

@@ -307,6 +307,8 @@
     texCanvas.width = tw;
     texCanvas.height = th;
     texCanvas.getContext('2d').drawImage(imgSource, 0, 0, tw, th);
+    state.texW = tw;
+    state.texH = th;
     uploadReliefTexture(texCanvas);
 
     // Quality-aware TypedArray scan for Pass 2 contour-focused crystal grains (512px or 768px ULTRA)

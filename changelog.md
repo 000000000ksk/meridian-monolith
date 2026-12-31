@@ -1,5 +1,16 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.40 (`v3.40.0` / Android `versionCode = 42`) — 2026-12-31
+- **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `shaders-relief.js`, `state-and-storage.js`, `geometry-sampler.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **タブレット曲送り時のタイトル・カバー追従強化**:
+  - `MainActivity.kt` に 1.6 秒間隔の軽量セッション監視ポーリングと、`skipNext` / `skipPrevious` / `togglePlayPause` 実行後 300ms / 900ms / 1800ms の追いかけ再取得を追加。HyperOS で通知リスナーコールバックが遅延・途切れても確実に同期。
+  - `lastTrackKey` にビットマップ実画素の簡易フィンガープリントを追加し、遅れて届くカバー差し替えを確実に検知。アートワーク転送上限も `1400px -> 2048px` へ拡張。
+  - `ui-controller.js` で手動画像固定中（`pinCustomSpecimen`）に `PIN · ` をサブ表記し、曲送り操作時は自動で音楽アプリ同期へ復帰。
+- **タブレット横画面ジャケット拡大＆高品位アップスケール**:
+  - `RELIEF_FRAG` に横画面（`uAspect > 1.15`）専用の 1.24 倍ジャケット基準スケール拡大を追加。
+  - 低解像度カバー向けにゼロ追加フェッチの Cubic-Hermite アップスケール補間と `uTexSize` 連動の適応 8 近傍 CAS シャープ化を導入。
+  - `BALANCED` の DPR 上限を `1.65 -> 1.95`、`ADAPT` 下限を `0.75 -> 0.85` へ引き上げ、タブレット大画面でのジャケット精細度を改善。
+
 ## Phase 3.39 (`v3.39.0` / Android `versionCode = 41`) — 2026-12-31
 - **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `state-and-storage.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **タブレット再起動時の画像消失バグ修正（ネイティブ永続化＋HyperOS対策）**:

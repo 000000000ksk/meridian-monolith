@@ -57,6 +57,15 @@ class MainActivity : AppCompatActivity() {
     private val fftEvalInFlight = AtomicBoolean(false)
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var lastBluetoothRoute: Boolean? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mediaPollRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed && pageReady && isNotificationAccessEnabled()) {
+                pollActiveSessionNow()
+            }
+            mainHandler.postDelayed(this, 1600L)
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -178,13 +187,43 @@ class MainActivity : AppCompatActivity() {
         hideSystemBars()
         ensurePermissionsAndSync()
         registerAudioRouteMonitor()
+        mainHandler.removeCallbacks(mediaPollRunnable)
+        mainHandler.postDelayed(mediaPollRunnable, 1200L)
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(mediaPollRunnable)
         unregisterAudioRouteMonitor()
         visualizerBridge?.stop()
         fftEvalInFlight.set(false)
         super.onPause()
+    }
+
+    private fun schedulePostSkipPolls() {
+        val delays = longArrayOf(300L, 900L, 1800L)
+        for (d in delays) {
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && pageReady && isNotificationAccessEnabled()) {
+                    pollActiveSessionNow()
+                }
+            }, d)
+        }
+    }
+
+    private fun bitmapFingerprint(bmp: Bitmap?): String {
+        if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return "none"
+        return try {
+            val w = bmp.width
+            val h = bmp.height
+            val p1 = bmp.getPixel(w / 2, h / 2)
+            val p2 = bmp.getPixel(w / 4, h / 4)
+            val p3 = bmp.getPixel((w * 3) / 4, (h * 3) / 4)
+            val p4 = bmp.getPixel(w / 4, (h * 3) / 4)
+            val p5 = bmp.getPixel((w * 3) / 4, h / 4)
+            "${w}x${h}:${p1 xor (p2 shl 1) xor (p3 ushr 1) xor p4 xor p5}"
+        } catch (_: Throwable) {
+            "${bmp.width}x${bmp.height}"
+        }
     }
 
     private fun isBluetoothOutputActive(): Boolean {
@@ -342,7 +381,8 @@ class MainActivity : AppCompatActivity() {
             null
         )
 
-        val trackKey = "${snapshot.title}|${snapshot.artist}|${snapshot.artUri ?: ""}|${snapshot.artBitmap != null}"
+        val bmpSig = bitmapFingerprint(snapshot.artBitmap)
+        val trackKey = "${snapshot.title}|${snapshot.artist}|${snapshot.artUri ?: ""}|$bmpSig"
         if (trackKey == lastTrackKey) return
         lastTrackKey = trackKey
 
@@ -361,7 +401,7 @@ class MainActivity : AppCompatActivity() {
     private fun encodeAndSendBitmap(bitmap: Bitmap, label: String) {
         ioExecutor.execute {
             try {
-                val maxDim = 1400
+                val maxDim = 2048
                 val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1))
                 val scaled = if (scale < 1f) {
                     Bitmap.createScaledBitmap(
@@ -425,17 +465,26 @@ class MainActivity : AppCompatActivity() {
     inner class MeridianAndroidBridge {
         @JavascriptInterface
         fun togglePlayPause() {
-            runOnUiThread { MediaBridgeBus.togglePlayPause() }
+            runOnUiThread {
+                MediaBridgeBus.togglePlayPause()
+                schedulePostSkipPolls()
+            }
         }
 
         @JavascriptInterface
         fun skipNext() {
-            runOnUiThread { MediaBridgeBus.skipNext() }
+            runOnUiThread {
+                MediaBridgeBus.skipNext()
+                schedulePostSkipPolls()
+            }
         }
 
         @JavascriptInterface
         fun skipPrevious() {
-            runOnUiThread { MediaBridgeBus.skipPrevious() }
+            runOnUiThread {
+                MediaBridgeBus.skipPrevious()
+                schedulePostSkipPolls()
+            }
         }
 
         @JavascriptInterface

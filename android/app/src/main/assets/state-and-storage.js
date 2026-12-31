@@ -10,7 +10,7 @@
   const QUALITY_LABELS = ['ECO', 'BAL', 'ULT'];
   const QUALITY_PROFILES = [
     { dprMax: 1.25, maxPoints: 90000,  texMax: 1024, scanDim: 512, sharpLevel: 0.0  },
-    { dprMax: 1.65, maxPoints: 150000, texMax: 2048, scanDim: 512, sharpLevel: 0.65 },
+    { dprMax: 1.95, maxPoints: 150000, texMax: 2048, scanDim: 512, sharpLevel: 0.65 },
     { dprMax: 2.50, maxPoints: 240000, texMax: 4096, scanDim: 768, sharpLevel: 1.0  }
   ];
   const FPS_CAPS = [0, 60, 30];
@@ -65,6 +65,8 @@
     buildCursor: 0,
     buildMode: 'procedural',
     texAspect: 1.0,
+    texW: 512,
+    texH: 512,
     bgColor: [0, 0, 0],
     auraColor: [0.95, 0.42, 0.14],
     bgLuma: 0,

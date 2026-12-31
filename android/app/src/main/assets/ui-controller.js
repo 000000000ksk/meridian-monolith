@@ -68,7 +68,8 @@
     if (btnAdapt) btnAdapt.classList.toggle('is-active', !!state.adaptiveDpr);
 
     trackTitle.textContent = state.audioTitle || state.specimenName;
-    trackSub.textContent = state.trueColor ? ('TRUE · ' + PRESET_NAMES[state.preset]) : PRESET_NAMES[state.preset];
+    const subPrefix = (state.pinCustomSpecimen && state.nativeConnected ? 'PIN · ' : '') + (state.trueColor ? 'TRUE · ' : '');
+    trackSub.textContent = subPrefix + PRESET_NAMES[state.preset];
 
     presetBtns.forEach((btn) => {
       btn.classList.toggle('is-active', Number(btn.dataset.presetBtn) === state.preset);
@@ -641,6 +642,12 @@
   function triggerSkipNext() {
     haptic(8);
     if (window.MeridianAndroid && typeof window.MeridianAndroid.skipNext === 'function') {
+      if (state.pinCustomSpecimen) {
+        state.pinCustomSpecimen = false;
+        state.activeVaultId = null;
+        savePrefsToIDB();
+        syncUIState();
+      }
       window.MeridianAndroid.skipNext();
       showToast('Next Track');
     } else {
@@ -650,6 +657,12 @@
   function triggerSkipPrev() {
     haptic(8);
     if (window.MeridianAndroid && typeof window.MeridianAndroid.skipPrevious === 'function') {
+      if (state.pinCustomSpecimen) {
+        state.pinCustomSpecimen = false;
+        state.activeVaultId = null;
+        savePrefsToIDB();
+        syncUIState();
+      }
       window.MeridianAndroid.skipPrevious();
       showToast('Prev Track');
     } else {
