@@ -1,0 +1,50 @@
+# MERIDIAN MONOLITH Changelog
+
+All notable changes to MERIDIAN MONOLITH (Web / PWA + Android WebView) are recorded here.
+
+## Phase 3.34 (v3.34.0 / versionCode 36) - 2026-12-30
+- **Modified / Added Files**:
+  - `index.html`, `styles.css`, `shaders-relief.js`, `shaders-cosmos.js`, `state-and-storage.js`, `audio-engine.js`, `geometry-sampler.js`, `renderer-webgl.js`, `ui-controller.js`, `changelog.md`
+  - `android/app/build.gradle.kts`, `android/app/src/main/assets/*` (all 9 web files synced)
+- **Changes**:
+  - Split the monolithic ~5,193-line `index.html` into 9 clean responsibility-based classic files (`index.html` + `styles.css` + 7 ordered `<script src="...">` modules) compatible with both GitHub Pages and Android WebView `file:///android_asset/` (zero ES module CORS errors).
+  - Fixed Phase 3.33 black-screen shader compilation failure on mobile GPUs by replacing the 3x-inlined 6-branch uber-shader with 6 independent lightweight motif vertex shaders (`buildCosmosVert(0..5)`) compiled lazily on demand.
+  - Added a 3-layer crash-proof WebGL safety net in `renderer-webgl.js`: independent `reliefProg` survival (album specimen & mirror never vanish if a point shader fails), minimal `POINT_VERT_SAFE` fallback program, and 1-line diagnostic toast (`GL: ...`) on any shader error.
+  - Created `changelog.md` and established dedicated `monolith-dev` maintenance workflow.
+- **Verification**:
+  - Concatenated all 7 JS modules in `<script>` load order and validated syntax + zero top-level collisions via Node `new Function`.
+  - Audited GLSL uniforms, varyings, and `precision highp float` parity across `RELIEF_VERT`/`RELIEF_FRAG`, all 6 `buildCosmosVert(0..5)`/`POINT_FRAG`, and `POINT_VERT_SAFE`/`POINT_FRAG`.
+  - Verified byte-for-byte sync between root web files and `android/app/src/main/assets/`.
+
+## Phase 3.33 (v3.33.0 / versionCode 35) - 2026-12-30
+- **Modified Files**: `index.html`, `android/app/build.gradle.kts`, `android/app/src/main/assets/index.html`
+- **Changes**:
+  - Added 6-pill `.cosmos-bar` (`SPIRAL / BARRED / RING / PULSAR / HORIZON / NEBULA`) to `#control-sheet` for switching celestial astrophysics motifs.
+  - Known issue (fixed in Phase 3.34): 3x-inlined 6-branch `evalCosmos()` exceeded mobile GPU vertex shader limits and blacked out the WebGL canvas.
+
+## Phase 3.32 (v3.32.0 / versionCode 34) - 2026-12-30
+- **Modified Files**: `index.html`, `android/app/build.gradle.kts`, `android/app/src/main/assets/index.html`
+- **Changes**:
+  - Added 5-pill `.genre-bar` (`AUTO / CLASSIC / BAND / VOCAL / ELEC`) with `uGenreW` weighting: `CLASSIC` & `VOCAL` use 0% RGB prism split (Ivory-Gold specular rim / Pearl breath), while `BAND` & `ELEC` use crisp optical chromatic phase-shift contours.
+  - Added agile psychoacoustic uniforms: `uHammer` (~10ms rise / ~65ms decay), `uInstPitch`, `uPitchVel`, and `uOstinato` repetition accumulator.
+  - Permanently locked unidirectional galaxy spin (`orbitDir = 1.0`, zero mid-song reversal) and raised top rotation speed cap from `0.92` to `2.35`.
+
+## Phase 3.31 (v3.31.0 / versionCode 33) - 2026-12-30
+- **Modified Files**: `index.html`, `android/app/build.gradle.kts`, `android/app/src/main/assets/index.html`
+- **Changes**:
+  - Eliminated noisy 44% shifted jacket-copy particles (`isSpatial = 1.0` for 100% pure spatial stardust).
+  - Replaced jacket-copy scatter with edge-only optical chromatic phase-shift contours on album specimen and obsidian mirror reflection.
+  - Implemented true 3D draw order: Pass 1 Back 82% Stardust -> Pass 2 Crisp Album Specimen (solid occlusion `0.985`) -> Pass 3 Front 18% Stardust with central clearance window.
+
+## Phase 3.30 (v3.30.0 / versionCode 32) - 2026-12-29
+- **Modified Files**: `index.html`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `android/app/build.gradle.kts`, `android/app/src/main/assets/index.html`
+- **Changes**:
+  - Permanently removed iTunes Search API / external keyword artwork search from `MainActivity.kt`; direct `MediaSession` artwork only (upgrading to official `artUri` strictly when higher resolution).
+  - Upgraded Android-to-WebView artwork transfer to lossless PNG (`<= 2.2 MB`, JPEG 98 fallback).
+  - Added ringing-free neighbor-clamped CAS sharpening in `RELIEF_FRAG`.
+
+## Phase 3.29.1 (v3.29.1 / versionCode 31) - 2026-12-29
+- **Modified Files**: `index.html`, `android/app/build.gradle.kts`, `android/app/src/main/assets/index.html`
+- **Changes**:
+  - Fixed `POINT_FRAG` `uPassMode` precision mismatch (`mediump` -> `highp`) that caused Android WebGL link failures.
+  - Raised DPR cap to `2.75`, enabled mipmaps + anisotropic filtering, added soft-knee highlight protection, COMP foreground dark micro-rim, and pruned faint dust haze.

@@ -1,0 +1,379 @@
+'use strict';
+// MERIDIAN MONOLITH — Relief Specimen, Chromatic/Ivory Contour & Obsidian Mirror Shaders
+const RELIEF_VERT = `
+    precision highp float;
+    attribute vec2 aQuad;
+    varying vec2 vNdc;
+    void main() {
+      vNdc = aQuad;
+      gl_Position = vec4(aQuad, 0.0, 1.0);
+    }
+  `;
+
+const RELIEF_FRAG = `
+    precision highp float;
+
+    varying vec2 vNdc;
+
+    uniform sampler2D uTex;
+    uniform float uTime;
+    uniform float uTransition;
+    uniform float uAspect;
+    uniform float uTexAspect;
+    uniform vec2 uRot;
+    uniform float uZoom;
+    uniform float uBass;
+    uniform float uMid;
+    uniform float uOnset;
+    uniform float uLum;
+    uniform float uPreset;
+    uniform float uMotion;
+    uniform float uShock;
+    uniform float uDyn;
+    uniform float uClimax;
+    uniform vec3 uAuraColor;
+    uniform float uPitch;
+    uniform float uVocal;
+    uniform float uSustain;
+    uniform float uDrumPan;
+    uniform float uDrumHit;
+    uniform float uStageLight;
+    uniform float uTreble;
+    uniform float uSilk;
+    uniform float uAttackSlope;
+    uniform float uPluck;
+    uniform float uKick;
+    uniform float uSnare;
+    uniform float uBeatClock;
+    uniform float uWavePhase;
+    uniform float uWaveAmp;
+    uniform float uOrbitPhase;
+    uniform float uOrbitMode;
+    uniform float uHeatHaze;
+    uniform float uInhale;
+    uniform float uGravity;
+    uniform float uKickFlare;
+    uniform float uVacuumFreeze;
+    uniform float uColorTemp;
+    uniform float uAfterglow;
+    uniform float uCompMode;
+    uniform vec3 uCompColor;
+    uniform vec3 uModeW;
+    uniform vec3 uBgColor;
+    uniform float uBgTol;
+    uniform float uCutBg;
+    uniform vec4 uGenreW;
+    uniform float uHammer;
+    uniform float uInstPitch;
+    uniform float uPitchVel;
+    uniform float uOstinato;
+    uniform float uCosmosFrom;
+    uniform float uCosmosTo;
+    uniform float uCosmosMix;
+
+    float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+    vec3 gradeGem(vec3 rgb, float luma, vec2 p, float edge, float glint) {
+      float bandA = sin(p.y * 5.2 + p.x * 3.4 + sin(p.x * 2.1 - p.y * 1.7) * 0.6) * 0.5 + 0.5;
+      float bandB = sin(p.y * 9.5 - p.x * 4.8 + 1.1) * 0.5 + 0.5;
+
+      // Subsurface internal gem transmission glow (deep rich core, never chalky grey)
+      float sss = pow(clamp(1.0 - abs(luma - 0.52) * 1.65, 0.0, 1.0), 1.6);
+
+      vec3 mineral;
+      if (uPreset < 0.5) {
+        // ORIGINIUM: Obsidian dark brown -> molten amber SSS -> gold -> platinum ivory glint
+        vec3 cObs = vec3(0.06, 0.028, 0.012);
+        vec3 cAmber = vec3(0.86, 0.38, 0.03);
+        vec3 cGold = vec3(1.00, 0.70, 0.22);
+        vec3 cIvory = vec3(1.00, 0.94, 0.80);
+        mineral = mix(cObs, cAmber, smoothstep(0.08, 0.62, luma * 0.85 + sss * 0.35 + bandA * 0.16));
+        mineral = mix(mineral, cGold, smoothstep(0.55, 0.92, luma * 0.82 + bandB * 0.18));
+        mineral = mix(mineral, cIvory, clamp(glint * 0.95 + edge * 0.12, 0.0, 1.0));
+      } else if (uPreset < 1.5) {
+        // FLUORITE NOIR: Deep jewel emerald-teal & abyssal cobalt + whisper of amethyst + silver rim
+        vec3 cDeep = vec3(0.025, 0.11, 0.16);
+        vec3 cTeal = vec3(0.05, 0.42, 0.40);
+        vec3 cCobalt = vec3(0.09, 0.32, 0.74);
+        vec3 cAmethyst = vec3(0.36, 0.18, 0.58);
+        vec3 cIce = vec3(0.92, 0.97, 1.00);
+        mineral = mix(cTeal, cCobalt, bandA);
+        mineral = mix(mineral, cAmethyst, smoothstep(0.62, 0.98, bandB) * 0.45);
+        mineral = mix(cDeep, mineral, smoothstep(0.04, 0.52, luma * 0.88 + sss * 0.42));
+        mineral = mix(mineral, cIce, clamp(glint * 0.95 + edge * 0.10, 0.0, 1.0));
+      } else if (uPreset < 2.5) {
+        // PLATINUM MONO: Obsidian charcoal -> liquid silver -> champagne platinum
+        vec3 cChar = vec3(0.07, 0.07, 0.09);
+        vec3 cSilv = vec3(0.64, 0.63, 0.60);
+        vec3 cPlat = vec3(0.98, 0.96, 0.92);
+        mineral = mix(cChar, cSilv, smoothstep(0.08, 0.74, luma * 0.90 + sss * 0.25 + bandA * 0.12));
+        mineral = mix(mineral, cPlat, clamp(glint * 0.95 + edge * 0.12, 0.0, 1.0));
+      } else if (uPreset < 3.5) {
+        // CHROMA VIVID: High-contrast OLED-black-anchored primary colors + primary-tinted specular halo
+        float srcL = max(0.0008, getLuma(rgb));
+        float maxC = max(rgb.r, max(rgb.g, rgb.b));
+        float minC = min(rgb.r, min(rgb.g, rgb.b));
+        float sat = (maxC - minC) / max(maxC, 0.001);
+        vec3 chromaDiff = rgb - vec3(srcL);
+        float deepL = pow(clamp(luma, 0.0, 1.0), 1.32);
+        float contrastL = smoothstep(0.04, 0.90, deepL) * 0.94 + deepL * 0.14;
+        float vibBoost = mix(2.10, 1.48, smoothstep(0.24, 0.92, sat)) + uBass * 0.20 + uOnset * 0.24;
+        vec3 vivid = max(vec3(0.0), vec3(contrastL) + chromaDiff * vibBoost * (0.76 + contrastL * 0.58));
+        vec3 knee = max(vivid - vec3(0.74), vec3(0.0));
+        vivid = min(vivid, vec3(0.74)) + knee / (vec3(1.0) + knee * 1.15);
+        vec3 pureHue = mix(vec3(1.0), clamp(rgb / max(maxC, 0.001), 0.0, 1.0), smoothstep(0.05, 0.30, sat));
+        vec3 specHalo = mix(pureHue * 1.12, vec3(1.0), 0.26);
+        return clamp(vivid + specHalo * (glint * 0.48 + edge * 0.12), 0.0, 1.12);
+      } else if (uPreset < 4.5) {
+        // CHROMA SILK: Delicate original artwork hues with filmic highlight roll-off & pearlescent softness
+        float srcL = max(0.0008, getLuma(rgb));
+        vec3 chromaDiff = rgb - vec3(srcL);
+        float softL = pow(clamp(luma, 0.0, 1.0), 1.08);
+        vec3 silkCol = max(vec3(0.0), vec3(softL) + chromaDiff * 1.06);
+        // Filmic soft shoulder prevents white/yellow glare while keeping fine illustration gradations intact
+        silkCol = silkCol / (vec3(1.0) + silkCol * 0.42) * 1.18;
+        vec3 pearl = mix(silkCol * 1.15, vec3(0.98, 0.95, 0.91), 0.35);
+        return clamp(silkCol + pearl * (glint * 0.22 + edge * 0.06), 0.0, 0.92);
+      } else {
+        // CHROMA VELVET: Eye-friendly warm low-blue-light night palette (softened contrast, capped luminance)
+        float srcL = max(0.0008, getLuma(rgb));
+        vec3 chromaDiff = rgb - vec3(srcL);
+        float calmL = pow(clamp(luma, 0.0, 1.0), 1.16) * 0.78;
+        vec3 velvet = max(vec3(0.0), vec3(calmL) + chromaDiff * 0.76);
+        // Gentle warm eye-care white-balance (reduces harsh blue spikes at night)
+        velvet *= vec3(1.04, 0.96, 0.84);
+        velvet = velvet / (vec3(1.0) + velvet * 0.55) * 1.08;
+        return clamp(velvet + vec3(0.94, 0.86, 0.76) * (glint * 0.12 + edge * 0.04), 0.0, 0.76);
+      }
+
+      // Preserve ~28% of original specimen hue nuance inside the gem body so photos feel alive
+      float srcLuma = max(0.001, getLuma(rgb));
+      vec3 huePreserve = (rgb / srcLuma) * getLuma(mineral);
+      vec3 blended = mix(mineral, clamp(huePreserve, 0.0, 1.2), 0.28);
+      return blended + vec3(glint * 0.42);
+    }
+
+    vec4 evalSpecimen(vec2 p, vec2 tiltShift, float isReflection) {
+      float spanX = uTexAspect >= 1.0 ? 0.82 : 0.82 * uTexAspect;
+      float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
+      vec2 uv = vec2(p.x / (2.0 * spanX) + 0.5, 0.5 - p.y / (2.0 * spanY));
+
+      // Lightweight parallax relief shift
+      float h0 = getLuma(texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb);
+      vec2 uv1 = uv + tiltShift * (h0 - 0.35);
+      float h1 = getLuma(texture2D(uTex, clamp(uv1, 0.0, 1.0)).rgb);
+      vec2 uvP = uv + tiltShift * ((h0 + h1) * 0.5 - 0.35);
+
+      if (uvP.x < 0.0 || uvP.x > 1.0 || uvP.y < 0.0 || uvP.y > 1.0) return vec4(0.0);
+
+      // Phase 3.31: Print-sharp CAS base + Edge-Only Acoustic Chromatic Phase-Shift Contours
+      // Flat areas (faces/fills) stay 100% crisp & unshifted; contours split optically with audio energy
+      vec4 texC = texture2D(uTex, uvP);
+      vec2 px = vec2(0.00105);
+      vec3 cL = texture2D(uTex, clamp(uvP - vec2(px.x, 0.0), 0.0, 1.0)).rgb;
+      vec3 cR = texture2D(uTex, clamp(uvP + vec2(px.x, 0.0), 0.0, 1.0)).rgb;
+      vec3 cU = texture2D(uTex, clamp(uvP - vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      vec3 cD = texture2D(uTex, clamp(uvP + vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      vec3 loRgb = min(texC.rgb, min(min(cL, cR), min(cU, cD)));
+      vec3 hiRgb = max(texC.rgb, max(max(cL, cR), max(cU, cD)));
+      vec3 avgRgb = (cL + cR + cU + cD) * 0.25;
+      vec3 baseRgb = clamp(texC.rgb + (texC.rgb - avgRgb) * 0.42, max(vec3(0.0), loRgb - 0.04), min(vec3(1.0), hiRgb + 0.04));
+
+      float lL = getLuma(cL);
+      float lR = getLuma(cR);
+      float lU = getLuma(cU);
+      float lD = getLuma(cD);
+      float avgNbr = (lL + lR + lU + lD) * 0.25;
+      float maxNbr = max(max(lL, lR), max(lU, lD));
+      vec2 grad = vec2(lR - lL, lD - lU);
+      float edge = clamp(length(grad) * 3.4, 0.0, 1.0);
+
+      // Phase 3.32: Genre-Aware Contour Optics + Instant Pitch-Height Hammer Strike Glint
+      // CLASSIC & VOCAL -> 0% RGB split (refined Ivory/Gold or Pearl specular edge); BAND & ELEC -> crisp RGB prism
+      vec2 uvCentered = (uvP - 0.5) * 2.0;
+      float edgeMask = smoothstep(0.08, 0.42, edge);
+      float rimContour = smoothstep(0.62, 0.94, max(abs(uvCentered.x), abs(uvCentered.y)));
+      float contourWeight = clamp(edgeMask * 0.94 + rimContour * 0.34, 0.0, 1.0);
+      float stillAtten = (1.0 - uVacuumFreeze * 0.75) * (1.0 - uModeW.z * 0.85);
+      float phaseEnergy = clamp(uOnset * 0.68 + uKick * 0.48 + uSnare * 0.56 + uPluck * 0.52 + uHammer * 0.48 + uClimax * 0.44 + uBass * 0.22, 0.0, 1.55) * stillAtten;
+      float prismAllowed = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.22, 0.0, 1.22);
+      vec2 panDir = normalize(vec2(0.84 + uDrumPan * 0.55 - uRot.y * 1.4, 0.26 + uRot.x * 1.1) + vec2(0.0001));
+      vec2 edgeDir = length(grad) > 0.001 ? normalize(grad) : panDir;
+      vec2 phaseDir = normalize(mix(panDir, edgeDir, 0.52));
+      float presetPhaseScale = uPreset >= 4.5 ? 0.55 : (uPreset >= 3.5 ? 0.75 : 1.0);
+      float phaseMag = (0.0006 + phaseEnergy * 0.0088) * presetPhaseScale * prismAllowed;
+      vec2 phaseShift = phaseDir * phaseMag * contourWeight;
+      vec3 prismRgb = vec3(
+        texture2D(uTex, clamp(uvP + phaseShift, 0.0, 1.0)).r,
+        baseRgb.g,
+        texture2D(uTex, clamp(uvP - phaseShift, 0.0, 1.0)).b
+      );
+      vec3 prismDiff = abs(prismRgb - baseRgb);
+      vec3 rgb = mix(baseRgb, prismRgb, contourWeight * clamp(0.24 + phaseEnergy * 0.64, 0.0, 0.95) * clamp(prismAllowed, 0.0, 1.0));
+      rgb = clamp(rgb + prismDiff * (0.30 + phaseEnergy * 0.72) * contourWeight * prismAllowed, 0.0, 1.15);
+
+      // Refined Classical Ivory-Gold Specular Rim & Vocal Pearl Breath + Instant Pitch-Height Hammer Focus
+      float noteY = 1.0 - uvP.y;
+      float pitchBand = exp(-pow((noteY - uInstPitch) * 3.8, 2.0));
+      float hammerFocus = uHammer * (0.28 + 0.72 * pitchBand) * contourWeight * stillAtten;
+      float classicSheen = (uGenreW.x * (0.14 + uOstinato * 0.34 + uClimax * 0.22) + hammerFocus * (0.55 + uGenreW.x * 0.45)) * contourWeight * stillAtten;
+      float vocalPearl = uGenreW.z * (0.08 + uVocal * 0.22 + uSustain * 0.14) * contourWeight * stillAtten;
+      vec3 ivoryGold = mix(vec3(1.00, 0.91, 0.74), vec3(0.92, 0.96, 1.00), uInstPitch);
+      rgb = clamp(rgb + ivoryGold * classicSheen * 0.42 + vec3(0.95, 0.97, 1.00) * vocalPearl * 0.30, 0.0, 1.16);
+
+      float luma = getLuma(rgb) * texC.a;
+      float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
+      luma = clamp(luma + (luma - avgNbr) * 0.28, 0.0, 1.0);
+
+      // Clean outer bokeh/studio background cut -> pure OLED black, while preserving dark stripes inside subject
+      float structFloor = max(luma, maxNbr * 0.68);
+      float darkMask = smoothstep(0.04, 0.13, structFloor + edge * 0.35);
+      float bgDist = length(texC.rgb - uBgColor);
+      float bokehCut = smoothstep(uBgTol * 0.72, uBgTol * 1.45, bgDist + sat * 0.85 + edge * 0.42);
+      // Clean bottom-right corner watermark suppression on studio photos
+      float wmMask = 1.0 - smoothstep(0.70, 0.78, uvP.x) * smoothstep(0.84, 0.90, uvP.y) * (1.0 - smoothstep(0.04, 0.16, sat));
+      float bgMask = mix(1.0, bokehCut * wmMask, uCutBg);
+
+      // Phase 3.14: Living Acoustic Membrane Contour (wave-modulated boundary reacting to pitch, intensity & silk breath)
+      // Phase 3.18: Graceful acoustic membrane undulation (smooth liquid flow, zero rapid twitching)
+      vec2 uvC = (uvP - 0.5) * 2.0;
+      float theta = atan(uvC.y, uvC.x);
+      float waveBreath = sin(theta * 2.0 + uTime * 0.42 + uBeatClock * 0.32) * (0.012 + uSilk * 0.022);
+      float waveBass = sin(theta * 3.0 - uBeatClock * 0.78 - uTime * 0.35) * (uBass * 0.032 + uWaveAmp * 0.026 + uClimax * 0.018);
+      float waveMid = sin(theta * 5.0 + uBeatClock * 1.15 + uPitch * 3.8) * (uVocal * 0.022 + uMid * 0.016);
+      float hiLobes = 8.0 + floor(uPitch * 4.0);
+      float waveHigh = sin(theta * hiLobes - uBeatClock * 1.9 - uTime * 1.1) * (uTreble * 0.012 + uPluck * 0.018);
+      float contourWave = waveBreath + waveBass + waveMid + waveHigh;
+      vec2 q = abs(uvC) - vec2(0.79 + contourWave);
+      float boxDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      float edgeFeather = mix(0.16, 0.34, clamp(uClimax * 0.62 + uSilk * 0.44 + uOnset * 0.34, 0.0, 1.0));
+      float softFrameFade = 1.0 - smoothstep(0.01, edgeFeather, boxDist);
+
+      float diag = dot(p, vec2(0.58, 0.81)) * 0.22 + 0.22;
+      float transMask = uTransition > 0.99 ? 1.0 : smoothstep(0.38 + diag, 0.82 + diag, uTransition);
+
+      // Phase 3.28: ZERO legacy center-out shockRing on album artwork
+      vec3 norm = normalize(vec3(-grad * 5.0, 0.66));
+      vec3 lDir = normalize(vec3(0.45 - uRot.y * 1.6, 0.55 + uRot.x * 1.6, 0.72));
+      float glint = pow(max(dot(norm, lDir), 0.0), 18.0) * (0.26 + edge * 1.25)
+        + (uOnset + uPluck * 0.72) * edge * (uMotion > 1.5 ? 0.30 : 0.44);
+
+      vec3 graded = gradeGem(rgb, luma, p, edge, glint);
+      // Vocal/mid-range inner breathing glow & quiet-to-loud dynamic contrast
+      float vocalGlow = uMotion < 0.5
+        ? (0.92 + uMid * 0.22 + uDyn * 0.16)
+        : (uMotion < 1.5 ? (0.88 + uMid * 0.30 + uDyn * 0.20) : (0.90 + uMid * 0.20));
+      graded *= vocalGlow;
+      float stria = 0.988 + 0.012 * sin(uvP.y * 240.0 + uvP.x * 16.0);
+      graded *= stria;
+
+      float solidCore = smoothstep(0.06, 0.35, softFrameFade) * darkMask * bgMask * transMask;
+      float alpha = darkMask * bgMask * softFrameFade * transMask * (0.68 + luma * 0.26 + edge * 0.14) * (0.62 + uLum * 0.48);
+      alpha = clamp(max(alpha, solidCore * 0.96), 0.0, 0.985);
+      return vec4(graded * alpha, alpha);
+    }
+
+    // Ultra-lightweight single-tap mirror reflection pass (cuts fragment texture fetches in half)
+    vec4 evalReflection(vec2 p, vec2 tiltShift) {
+      float spanX = uTexAspect >= 1.0 ? 0.82 : 0.82 * uTexAspect;
+      float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
+      vec2 uv = vec2(p.x / (2.0 * spanX) + 0.5, 0.5 - p.y / (2.0 * spanY)) + tiltShift * 0.22;
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+
+      vec4 texC = texture2D(uTex, uv);
+      float reflPrismAllow = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.15, 0.0, 1.15);
+      float reflPhaseMag = (0.0005 + (uBass * 0.38 + uDrumHit * 0.55 + uKick * 0.42 + uClimax * 0.30) * 0.0075) * (1.0 - uModeW.z * 0.85) * reflPrismAllow;
+      vec2 reflShift = vec2(reflPhaseMag, reflPhaseMag * 0.35);
+      vec3 reflPrism = vec3(
+        texture2D(uTex, clamp(uv + reflShift, 0.0, 1.0)).r,
+        texC.g,
+        texture2D(uTex, clamp(uv - reflShift, 0.0, 1.0)).b
+      );
+      float reflEdge = clamp(length(reflPrism - texC.rgb) * 2.8, 0.0, 1.0);
+      vec3 reflRgb = mix(texC.rgb, reflPrism, smoothstep(0.06, 0.38, reflEdge) * 0.82);
+      float luma = getLuma(reflRgb) * texC.a;
+      float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
+      float darkMask = smoothstep(0.05, 0.16, luma);
+      float bgDist = length(texC.rgb - uBgColor);
+      float bgMask = mix(1.0, smoothstep(uBgTol * 0.72, uBgTol * 1.45, bgDist + sat * 0.85), uCutBg);
+      vec2 uvRC = (uv - 0.5) * 2.0;
+      float rTheta = atan(uvRC.y, uvRC.x);
+      float rWave = sin(rTheta * 3.0 - uTime * 1.45) * (uBass * 0.036) + sin(rTheta * 2.0 + uTime * 0.65) * (0.012 + uSilk * 0.018);
+      vec2 q = abs(uvRC) - vec2(0.80 + rWave);
+      float softFrameFade = 1.0 - smoothstep(0.01, 0.22, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
+
+      vec3 graded = gradeGem(reflRgb, luma, p, reflEdge * 0.45, 0.0) * (uPreset >= 2.5 ? 0.94 : 0.84);
+      float lowPitchBoost = 1.0 + max(0.0, 0.55 - uPitch) * 0.55;
+      float reflGain = (uPreset >= 2.5 ? 0.52 : 0.42) * lowPitchBoost;
+      float alpha = darkMask * bgMask * softFrameFade * (0.34 + luma * 0.34) * (0.48 + uLum * 0.62) * reflGain;
+      return vec4(graded * alpha, alpha);
+    }
+
+    void main() {
+      vec2 world = vNdc;
+      if (uAspect > 1.0) world.x *= uAspect;
+      else world.y /= uAspect;
+
+      // Phase 3.22: Morphable PULSE visceral kick scale | ORBIT calm grounded | STILL 100% motionless
+      float pulseScale = uKick * 0.054 + uKickFlare * 0.046 + uBass * 0.026 + uClimax * 0.032;
+      float orbitScale = uClimax * 0.012 + uStageLight * 0.004;
+      float scaleBreath = pulseScale * uModeW.x + orbitScale * uModeW.y;
+      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * (1.0 + scaleBreath);
+      vec2 p = world / scale;
+      // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
+      vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.072 + uBass * (uMotion > 1.5 ? 0.006 : 0.018) + uClimax * 0.014);
+      vec2 specimenPan = vec2(-uRot.y * 0.14, uRot.x * 0.08);
+
+      float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
+      float baseY = -spanY + 0.08;
+
+      // Phase 3.19: Low-frequency acoustic heat-haze refraction around specimen perimeter (keeps core crisp)
+      vec2 sp = p - vec2(0.0, 0.08) + specimenPan;
+      float spRad = length(sp);
+      float hazeMask = smoothstep(0.32, 0.82, spRad) * uHeatHaze;
+      vec2 hazeDisp = vec2(
+        sin(sp.y * 16.0 - uTime * 7.2 + uOrbitPhase * 2.0),
+        cos(sp.x * 15.0 + uTime * 6.4 - uOrbitPhase * 1.7)
+      ) * 0.0036 * hazeMask;
+
+      vec4 mainCol = evalSpecimen(sp + hazeDisp, tiltShift, 0.0);
+
+      vec4 reflCol = vec4(0.0);
+      if (p.y < baseY && p.y > baseY - 0.62) {
+        float dist = baseY - p.y;
+        float drumDist = abs(p.x - uDrumPan * 0.72);
+        float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
+        float silkRipple = sin(dist * 42.0 - uTime * 0.85) * 0.0016 * uSilk;
+        float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple;
+        // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
+        float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
+        vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
+        reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * exp(-dist * 4.4);
+      }
+
+      // Obsidian horizon sheen + Kick 3-Point Impact mirror flash
+      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.6, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.85);
+      float horizon = exp(-abs(p.y - baseY) * 145.0) * smoothstep(1.15, 0.12, abs(p.x)) * (0.09 + uBass * 0.06 + uKickFlare * 0.36 + drumSpot * 0.24) * (1.0 - uVacuumFreeze * 0.72);
+      vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
+      vec3 spaceHue = mix((uPreset >= 2.5) ? uAuraColor : hCol, uCompColor, uCompMode);
+      // Spectral Color Temperature Shift (warm bass <-> cool crystal treble)
+      vec3 tempTint = mix(vec3(1.10, 0.95, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
+      spaceHue *= tempTint;
+
+      // Phase 3.29: Soft-knee highlight protection (prevents blown-out white frames & faces)
+      float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
+      float stageGain = mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + uKickFlare * 0.08 * eyeCare;
+      mainCol.rgb *= stageGain;
+      mainCol.rgb = mainCol.rgb / (1.0 + max(vec3(0.0), mainCol.rgb - 0.70) * 0.68);
+      reflCol.rgb *= mix(0.76, 0.76 + 0.32 * eyeCare, uStageLight) + uKickFlare * 0.18;
+
+      // Phase 3.21: ZERO shader fog/smudge — pure #030304 OLED jet-black void (only specimen + obsidian mirror + crisp stardust)
+      vec4 outCol = mainCol + reflCol * (1.0 - mainCol.a);
+      outCol.rgb += spaceHue * horizon;
+      outCol.a = clamp(outCol.a + horizon * 0.85, 0.0, 1.0);
+
+      if (outCol.a <= 0.002) discard;
+      gl_FragColor = outCol;
+    }
+  `;
