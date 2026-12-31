@@ -2,6 +2,19 @@
 
 All notable changes to MERIDIAN MONOLITH (Web / PWA + Android WebView) are recorded here.
 
+## Phase 3.36 (v3.36.0 / versionCode 38) - 2026-12-31
+- **Modified Files**:
+  - `audio-engine.js`, `shaders-cosmos.js`, `renderer-webgl.js`, `changelog.md`
+  - `android/app/build.gradle.kts`, `android/app/src/main/assets/*` (all 9 web files synced)
+- **Changes**:
+  - Implemented a 6-slot **Instant Photonic Sound-Cluster Ring Buffer** (`evPos[6]`, `evMeta[6]`) in `audio-engine.js` with 4-band independent sharp attack detection (Kick, Snare/Rim/Clap, Hi-Hat/Cymbal, Pitch-Localized Piano/Guitar/Synth Pluck, and Vocal/Brass/String Entrance) so rapid drum fills and ghost notes flower concurrently in 3D space without overwriting prior hits.
+  - Added dedicated **Photonic Event Condensation** in `shaders-cosmos.js`: 18% of stardust instantaneously condenses into dense 3D incandescent star-clusters at each sound event's spatial coordinate (~12ms attack, 85-240ms decay) while the surrounding 82% celestial field ripples with local gravitational pinch & ignition.
+  - Calibrated `SEN` dial (`uVisStrength`) to smoothly span both subtle/elegant celestial accents (low-mid `SEN`) and punchy beat-by-beat visualizer bursts (mid-high `SEN`), with automatic genre and `TRUE`-mode color harmony.
+- **Verification**:
+  - Concatenated all 7 JS modules in `<script>` load order and validated syntax + zero top-level collisions via Node `new Function`.
+  - Audited GLSL uniforms, varyings, `precision highp float` parity, fixed-loop ES 1.00 compliance, and uniform counts across all 8 WebGL programs.
+  - Verified permanent ban list, Kotlin brace/paren balance, and byte-for-byte sync to `android/app/src/main/assets/`.
+
 ## Phase 3.35 (v3.35.0 / versionCode 37) - 2026-12-31
 - **Modified Files**:
   - `index.html`, `styles.css`, `state-and-storage.js`, `shaders-relief.js`, `shaders-cosmos.js`, `renderer-webgl.js`, `ui-controller.js`, `changelog.md`

@@ -144,7 +144,10 @@ function extractPointLocs(prog) {
     uInstPitch: gl.getUniformLocation(prog, 'uInstPitch'),
     uPitchVel: gl.getUniformLocation(prog, 'uPitchVel'),
     uOstinato: gl.getUniformLocation(prog, 'uOstinato'),
-    uTrueColor: gl.getUniformLocation(prog, 'uTrueColor')
+    uTrueColor: gl.getUniformLocation(prog, 'uTrueColor'),
+    uEvPos: gl.getUniformLocation(prog, 'uEvPos'),
+    uEvMeta: gl.getUniformLocation(prog, 'uEvMeta'),
+    uVisStrength: gl.getUniformLocation(prog, 'uVisStrength')
   };
 }
 
@@ -479,6 +482,9 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uPitchVel, audioMetrics.pitchVel);
     gl.uniform1f(activeLocs.uOstinato, audioMetrics.ostinato);
     gl.uniform1f(activeLocs.uTrueColor, state.trueColor ? 1.0 : 0.0);
+    if (activeLocs.uEvPos) gl.uniform4fv(activeLocs.uEvPos, audioMetrics.evPos);
+    if (activeLocs.uEvMeta) gl.uniform4fv(activeLocs.uEvMeta, audioMetrics.evMeta);
+    gl.uniform1f(activeLocs.uVisStrength, audioMetrics.visStrength);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)

@@ -83,6 +83,9 @@ const POINT_VERT_HEADER = `
     uniform float uPitchVel;
     uniform float uOstinato;
     uniform float uTrueColor;
+    uniform vec4 uEvPos[6];
+    uniform vec4 uEvMeta[6];
+    uniform float uVisStrength;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -183,6 +186,8 @@ const POINT_VERT_PRE_FORM0 = `    void main() {
       float isSpatial = 1.0;
       float flowAlphaMul = 1.0;
       float layerSparkAdd = 0.0;
+      vec3 evTintAcc = vec3(0.0);
+      float evTintW = 0.0;
       float vocalBreath = uVocal * uSustain;
       vFlow = isSpatial;
       vFlowAng = 0.0;
@@ -241,6 +246,57 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         pos = pulsePos * uModeW.x + orbitPos * uModeW.y + stillPos * uModeW.z;
         float quietDim = 1.0 - uQuietGlide * 0.22;
 
+        // Phase 3.36: Instant Photonic Sound-Cluster Condensation (18% dedicated condensers + 82% local field ignition)
+        float isEvStar = step(0.82, h4);
+        float evSlotId = floor(fract(h5 * 13.73) * 6.0);
+        float evClusterBoost = 0.0;
+        float evSparkBoost = 0.0;
+        if (uVisStrength > 0.02) {
+          float clPhi = acos(clamp(h2 * 2.0 - 1.0, -1.0, 1.0));
+          float clTheta = h1 * 6.2831853 + uTime * 1.4;
+          float clRadFrac = pow(h3, 1.55); // Dense incandescent center fading organically outward
+          vec3 clUnit = vec3(sin(clPhi) * cos(clTheta), cos(clPhi), sin(clPhi) * sin(clTheta) * 0.65);
+          for (int ei = 0; ei < 6; ei++) {
+            vec4 eM = uEvMeta[ei];
+            float eInt = eM.x * uVisStrength;
+            if (eInt > 0.015) {
+              vec4 eP = uEvPos[ei];
+              float eType = eM.z;
+              // Musical color signature per sound class (Warm Kick / Ivory Snare / Silver-Cyan Hat / Pitch-Grad Pluck / Pearl Vocal)
+              vec3 eCol = (eType < 0.5) ? vec3(1.18, 0.94, 0.68)
+                : (eType < 1.5) ? vec3(1.16, 1.14, 1.10)
+                : (eType < 2.5) ? vec3(0.90, 1.08, 1.24)
+                : (eType < 3.5) ? mix(vec3(1.12, 0.90, 0.72), vec3(0.84, 1.02, 1.24), eM.w)
+                : vec3(1.06, 1.02, 1.14);
+              if (isEvStar > 0.5 && abs(evSlotId - float(ei)) < 0.5) {
+                float pull = clamp(eInt * 0.96, 0.0, 0.94);
+                float spread = eP.w * (0.48 + eM.y * 0.62) * (eType > 1.5 && eType < 2.5 ? 0.72 : 1.0);
+                vec3 targetCl = eP.xyz + clUnit * (clRadFrac * spread);
+                pos = mix(pos, targetCl, pull);
+                float coreHotC = exp(-clRadFrac * 2.6);
+                evClusterBoost += eInt * (0.72 + coreHotC * 1.45);
+                evSparkBoost += eInt * (0.42 + coreHotC * 0.95);
+                evTintAcc += eCol * eInt;
+                evTintW += eInt;
+              } else {
+                vec3 dVec = pos - eP.xyz;
+                float dLen = length(dVec);
+                float radZone = eP.w * 1.55;
+                if (dLen < radZone) {
+                  float locW = (1.0 - dLen / radZone);
+                  locW *= locW;
+                  float pinch = locW * clamp(eInt * 0.34, 0.0, 0.38);
+                  pos -= dVec * pinch;
+                  evClusterBoost += locW * eInt * 0.75;
+                  evSparkBoost += locW * eInt * 0.45;
+                  evTintAcc += eCol * (locW * eInt * 0.6);
+                  evTintW += locW * eInt * 0.6;
+                }
+              }
+            }
+          }
+        }
+
         // Soft Depth-of-Field Bokeh (gentle out-of-focus depth only)
         float dofDist = abs(pos.z - 0.05);
         vBokeh = clamp(smoothstep(0.28, 0.86, dofDist) * 0.58, 0.0, 0.72);
@@ -284,8 +340,10 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         // Option C: Soft stardust blend wrapping the core bulge smoothly into the album silhouette
         float coreJoin = 1.0 + isCoreBulge * exp(-rNorm * 2.4) * 0.34 * uModeW.x;
         layerSparkAdd = (armFlowEnv * 0.55 + instantNoteHit * 0.62 * armSpine + uKickFlare * 0.24 * armSpine + (uPluck * 0.34 * isClusterKnot + uSnare * 0.32 * isBrightStar)) * uModeW.x * (1.0 - vBokeh * 0.7)
-          + (pulseWaveEnv * 0.36 * orbitSpine + instantNoteHit * 0.54 * orbitSpine + uSnare * 0.28 * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7);
-        float rawFlowA = mirrorClean * compactMargin * modeVis * foreTrans * depthOcc * coreJoin * (0.80 + 0.20 * breathe) * (1.0 - vBokeh * 0.20);
+          + (pulseWaveEnv * 0.36 * orbitSpine + instantNoteHit * 0.54 * orbitSpine + uSnare * 0.28 * isBrightStar) * uModeW.y * (1.0 - vBokeh * 0.7)
+          + evSparkBoost * (1.0 - vBokeh * 0.5);
+        float evModeVis = modeVis + evClusterBoost * 0.92;
+        float rawFlowA = mirrorClean * compactMargin * evModeVis * foreTrans * depthOcc * coreJoin * (0.80 + 0.20 * breathe) * (1.0 - vBokeh * 0.20);
         // Option E: Prune faint sub-threshold haze dust while lifting crisp starlight presence
         flowAlphaMul = clamp(smoothstep(0.05, 0.18, rawFlowA) * rawFlowA * 1.18, 0.0, 1.42);
       } else {
@@ -380,7 +438,13 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         vec3 compTint = mix(uCompColor * (0.78 + colData.a * 0.42), vec3(1.0), vSpark * 0.28);
         vec3 styledStar = mix(baseMineral, compTint, uCompMode * 0.90) * astroTint;
         vec3 trueStar = mix(colData.rgb * 0.85 + vec3(0.12), vec3(0.92, 0.94, 0.98), 0.32) * 0.86;
-        vColor = mix(styledStar, trueStar, uTrueColor);
+        vec3 baseSpatialCol = mix(styledStar, trueStar, uTrueColor);
+        if (evTintW > 0.01) {
+          vec3 normEvCol = evTintAcc / max(0.01, evTintW);
+          float tintMix = clamp(evTintW * (0.48 - uTrueColor * 0.16), 0.0, 0.68);
+          baseSpatialCol = mix(baseSpatialCol, baseSpatialCol * normEvCol * 1.15 + normEvCol * 0.16, tintMix);
+        }
+        vColor = baseSpatialCol;
       } else {
         vColor = baseMineral;
       }
