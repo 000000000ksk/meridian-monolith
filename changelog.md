@@ -1,5 +1,12 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.39 (`v3.39.0` / Android `versionCode = 41`) — 2026-12-31
+- **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `state-and-storage.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **タブレット再起動時の画像消失バグ修正（ネイティブ永続化＋HyperOS対策）**:
+  - `MainActivity.kt` にアプリ専用内部ストレージ（`filesDir`）へ直接読み書きする `saveLocalSpecimen` / `loadLocalSpecimen` / `saveLocalPrefs` / `loadLocalPrefs` ブリッジを追加。Android WebView（`file://` オリジン）の IndexedDB 揮発や権限エラーが起きても、取り込んだ画像と設定が確実に次回起動時に復元されるよう二重化。
+  - `fileChooserLauncher` / `onShowFileChooser` に `FLAG_GRANT_READ_URI_PERMISSION` と `clipData` フォールバックを追加（Redmi / HyperOS ギャラリー対応）。
+  - `ui-controller.js` でファイル選択直後にメモリ上の `Blob` へ即時コピーし、一時 URI 権限失効前にネイティブ保存・IndexedDB 保存の両方へ安全に渡すよう改修。
+
 ## Phase 3.38 (`v3.38.0` / Android `versionCode = 40`) — 2026-12-31
 - **対象ファイル**: `index.html`, `styles.css`, `state-and-storage.js`, `shaders-relief.js`, `shaders-cosmos.js`, `geometry-sampler.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **横画面ネイティブ化（タブレット専用レイアウト）**:

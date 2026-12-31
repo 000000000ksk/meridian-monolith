@@ -227,10 +227,78 @@
     }
   }
 
+  function encodeImageToDataUrlFallback(img, maxDim) {
+    try {
+      const iw = img.naturalWidth || img.width || 0;
+      const ih = img.naturalHeight || img.height || 0;
+      if (!iw || !ih) return '';
+      const cap = maxDim || 1800;
+      const s = Math.min(1, cap / Math.max(iw, ih));
+      const c = document.createElement('canvas');
+      c.width = Math.max(16, Math.round(iw * s));
+      c.height = Math.max(16, Math.round(ih * s));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const png = c.toDataURL('image/png');
+      return (png.length <= 3200000) ? png : c.toDataURL('image/jpeg', 0.96);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function persistSpecimenToNative(blobOrFile, name, img) {
+    if (!window.MeridianAndroid || typeof window.MeridianAndroid.saveLocalSpecimen !== 'function') return;
+    const safeName = name || (blobOrFile && blobOrFile.name) || 'Specimen';
+    const sendDataUrl = (du) => {
+      if (du && du.indexOf('data:') === 0) {
+        try { window.MeridianAndroid.saveLocalSpecimen(du, safeName); } catch (_) {}
+      }
+    };
+    if (blobOrFile && blobOrFile.size > 0 && blobOrFile.size <= 2400000) {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => sendDataUrl(String(reader.result || ''));
+        reader.onerror = () => { if (img) sendDataUrl(encodeImageToDataUrlFallback(img, 1800)); };
+        reader.readAsDataURL(blobOrFile);
+        return;
+      } catch (_) {}
+    }
+    if (img) sendDataUrl(encodeImageToDataUrlFallback(img, 1800));
+  }
+
+  async function loadSpecimenFromNative() {
+    if (!window.MeridianAndroid || typeof window.MeridianAndroid.loadLocalSpecimen !== 'function') return null;
+    try {
+      const raw = window.MeridianAndroid.loadLocalSpecimen();
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || !obj.dataUrl) return null;
+      const res = await fetch(obj.dataUrl);
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) return null;
+      return { blob, name: obj.name || 'Specimen', vaultId: null };
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function saveSpecimenToVaultIDB(blobOrFile, name, img) {
     try {
-      const buf = await blobOrFile.arrayBuffer();
-      const mime = blobOrFile.type || 'image/png';
+      let buf = null;
+      let mime = (blobOrFile && blobOrFile.type) || 'image/png';
+      try {
+        buf = await blobOrFile.arrayBuffer();
+      } catch (_) {
+        // Fallback when Android content:// handle expires before img.onload
+        const du = img ? encodeImageToDataUrlFallback(img, 1800) : '';
+        if (du) {
+          const r = await fetch(du);
+          const fb = await r.blob();
+          buf = await fb.arrayBuffer();
+          mime = fb.type || 'image/png';
+        }
+      }
+      if (!buf || buf.byteLength === 0) return null;
+      // mime resolved above
       const safeName = name || blobOrFile.name || 'Specimen';
       const size = buf.byteLength;
       const width = img ? (img.naturalWidth || img.width || 0) : 0;
@@ -360,16 +428,24 @@
   }
 
   async function savePrefsToIDB() {
+    const payload = {
+      id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode, trueColor: state.trueColor,
+      lum: state.lum, den: state.den, sen: state.sen,
+      pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs,
+      qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr
+    };
+    try {
+      const json = JSON.stringify(payload);
+      if (window.MeridianAndroid && typeof window.MeridianAndroid.saveLocalPrefs === 'function') {
+        window.MeridianAndroid.saveLocalPrefs(json);
+      }
+      try { localStorage.setItem('meridian_monolith_prefs', json); } catch (_) {}
+    } catch (_) {}
     try {
       const db = await openDB();
       await withTimeout(new Promise((resolve, reject) => {
         const tx = db.transaction('settings', 'readwrite');
-        tx.objectStore('settings').put({
-          id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode, trueColor: state.trueColor,
-          lum: state.lum, den: state.den, sen: state.sen,
-          pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs,
-          qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr
-        });
+        tx.objectStore('settings').put(payload);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       }), 5000, 'PREFS_WRITE');
@@ -387,7 +463,18 @@
         req.onerror = () => reject(req.error);
       }), 3000, 'PREFS_READ');
       db.close();
-      return rec;
-    } catch (_) { return null; }
+      if (rec) return rec;
+    } catch (_) {}
+    try {
+      if (window.MeridianAndroid && typeof window.MeridianAndroid.loadLocalPrefs === 'function') {
+        const raw = window.MeridianAndroid.loadLocalPrefs();
+        if (raw) return JSON.parse(raw);
+      }
+    } catch (_) {}
+    try {
+      const raw = localStorage.getItem('meridian_monolith_prefs');
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return null;
   }
 

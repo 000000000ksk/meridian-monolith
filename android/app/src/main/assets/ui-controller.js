@@ -596,15 +596,26 @@
 
   thumbBtn.addEventListener('click', () => { haptic(6); inputImg.value = ''; inputImg.click(); });
   btnImg.addEventListener('click', () => { haptic(6); inputImg.value = ''; inputImg.click(); });
-  inputImg.addEventListener('change', (e) => {
+  inputImg.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    const fileName = file.name || 'Specimen';
     state.pinCustomSpecimen = true;
-    loadBlobIntoSpecimen(file, file.name, {
+    // Phase 3.39: Eagerly copy Android content:// file into a memory-backed Blob before temporary URI permission can expire
+    let safeBlob = file;
+    try {
+      const ab = await file.arrayBuffer();
+      if (ab && ab.byteLength > 0) {
+        safeBlob = new Blob([ab], { type: file.type || 'image/png' });
+        safeBlob.name = fileName;
+      }
+    } catch (_) {}
+    loadBlobIntoSpecimen(safeBlob, fileName, {
       onLoaded: async (img) => {
         const w = img.naturalWidth || 0;
         const h = img.naturalHeight || 0;
-        const savedId = await saveSpecimenToVaultIDB(file, file.name, img);
+        persistSpecimenToNative(safeBlob, fileName, img);
+        const savedId = await saveSpecimenToVaultIDB(safeBlob, fileName, img);
         if (savedId) {
           state.activeVaultId = savedId;
           state.vaultItems = await listVaultMetaFromIDB();
@@ -612,7 +623,8 @@
           renderVaultStrip();
           showToast(w && h ? ('Saved Original · ' + w + '×' + h) : 'Saved Original');
         } else {
-          showToast('Specimen Loaded');
+          savePrefsToIDB();
+          showToast(w && h ? ('Saved · ' + w + '×' + h) : 'Specimen Saved');
         }
       }
     });
@@ -922,7 +934,10 @@
       state.vaultItems = await listVaultMetaFromIDB();
       renderVaultStrip();
 
-      const saved = await loadSpecimenFromIDB();
+      let saved = await loadSpecimenFromIDB();
+      if (!saved || !saved.blob) {
+        saved = await loadSpecimenFromNative();
+      }
       if (saved && saved.blob) {
         const shouldRestore = !state.hasUserImage || state.pinCustomSpecimen;
         if (shouldRestore) {

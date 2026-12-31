@@ -39,6 +39,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -63,7 +64,21 @@ class MainActivity : AppCompatActivity() {
         val cb = filePathCallback
         filePathCallback = null
         if (cb == null) return@registerForActivityResult
-        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        var uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        // Phase 3.39: HyperOS / MIUI Photo Picker fallback when URI is returned via clipData or direct data
+        if ((uris == null || uris.isEmpty()) && result.resultCode == RESULT_OK && result.data != null) {
+            val d = result.data!!
+            val single = d.data
+            if (single != null) {
+                uris = arrayOf(single)
+            } else if (d.clipData != null && d.clipData!!.itemCount > 0) {
+                val list = mutableListOf<Uri>()
+                for (i in 0 until d.clipData!!.itemCount) {
+                    d.clipData!!.getItemAt(i)?.uri?.let { list.add(it) }
+                }
+                if (list.isNotEmpty()) uris = list.toTypedArray()
+            }
+        }
         cb.onReceiveValue(uris)
     }
 
@@ -118,9 +133,11 @@ class MainActivity : AppCompatActivity() {
                     filePathCallback?.onReceiveValue(null)
                     filePathCallback = callback
                     return try {
-                        val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        val intent = (params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
+                        }).apply {
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         fileChooserLauncher.launch(intent)
                         true
@@ -436,6 +453,73 @@ class MainActivity : AppCompatActivity() {
                     "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun saveLocalSpecimen(dataUrl: String, name: String) {
+            ioExecutor.execute {
+                try {
+                    val comma = dataUrl.indexOf(',')
+                    if (comma <= 0) return@execute
+                    val header = dataUrl.substring(0, comma)
+                    val b64 = dataUrl.substring(comma + 1)
+                    val mime = Regex("data:([^;]+)").find(header)?.groupValues?.getOrNull(1) ?: "image/png"
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    val tmpBin = File(filesDir, "monolith_specimen.bin.tmp")
+                    val dstBin = File(filesDir, "monolith_specimen.bin")
+                    tmpBin.writeBytes(bytes)
+                    tmpBin.renameTo(dstBin)
+                    val meta = JSONObject().apply {
+                        put("name", name.ifBlank { "Specimen" })
+                        put("mime", mime)
+                    }.toString()
+                    File(filesDir, "monolith_specimen_meta.json").writeText(meta, Charsets.UTF_8)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun loadLocalSpecimen(): String {
+            return try {
+                val binFile = File(filesDir, "monolith_specimen.bin")
+                if (!binFile.exists() || binFile.length() <= 0L) return ""
+                val metaFile = File(filesDir, "monolith_specimen_meta.json")
+                var name = "Specimen"
+                var mime = "image/png"
+                if (metaFile.exists()) {
+                    val j = JSONObject(metaFile.readText(Charsets.UTF_8))
+                    name = j.optString("name", "Specimen")
+                    mime = j.optString("mime", "image/png")
+                }
+                val b64 = Base64.encodeToString(binFile.readBytes(), Base64.NO_WRAP)
+                JSONObject().apply {
+                    put("name", name)
+                    put("dataUrl", "data:$mime;base64,$b64")
+                }.toString()
+            } catch (_: Throwable) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun saveLocalPrefs(json: String) {
+            ioExecutor.execute {
+                try {
+                    File(filesDir, "monolith_prefs.json").writeText(json, Charsets.UTF_8)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun loadLocalPrefs(): String {
+            return try {
+                val f = File(filesDir, "monolith_prefs.json")
+                if (f.exists()) f.readText(Charsets.UTF_8) else ""
+            } catch (_: Throwable) {
+                ""
             }
         }
 
