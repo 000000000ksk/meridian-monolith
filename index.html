@@ -2767,13 +2767,15 @@
         texC.g,
         texture2D(uTex, clamp(uvP - disp, 0.0, 1.0)).b
       );
-      vec2 px = vec2(0.0012);
+      vec2 px = vec2(0.00105);
       vec3 cL = texture2D(uTex, clamp(uvP - vec2(px.x, 0.0), 0.0, 1.0)).rgb;
       vec3 cR = texture2D(uTex, clamp(uvP + vec2(px.x, 0.0), 0.0, 1.0)).rgb;
       vec3 cU = texture2D(uTex, clamp(uvP - vec2(0.0, px.y), 0.0, 1.0)).rgb;
       vec3 cD = texture2D(uTex, clamp(uvP + vec2(0.0, px.y), 0.0, 1.0)).rgb;
+      vec3 loRgb = min(rgb, min(min(cL, cR), min(cU, cD)));
+      vec3 hiRgb = max(rgb, max(max(cL, cR), max(cU, cD)));
       vec3 avgRgb = (cL + cR + cU + cD) * 0.25;
-      rgb = clamp(rgb + (rgb - avgRgb) * 0.34, 0.0, 1.0);
+      rgb = clamp(rgb + (rgb - avgRgb) * 0.42, max(vec3(0.0), loRgb - 0.04), min(vec3(1.0), hiRgb + 0.04));
       float luma = getLuma(rgb) * texC.a;
       float sat = max(texC.r, max(texC.g, texC.b)) - min(texC.r, min(texC.g, texC.b));
 

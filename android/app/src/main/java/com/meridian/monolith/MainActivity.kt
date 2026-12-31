@@ -38,7 +38,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -314,51 +313,18 @@ class MainActivity : AppCompatActivity() {
         val localMaxDim = snapshot.artBitmap?.let { maxOf(it.width, it.height) } ?: 0
         if (snapshot.artBitmap != null) {
             encodeAndSendBitmap(snapshot.artBitmap, label)
-        } else if (!snapshot.artUri.isNullOrBlank()) {
-            loadArtworkUriAsync(snapshot.artUri, label)
         }
-        // Phase 3.29: Auto-upgrade low-res notification thumbnails (< 900px) to 1400px Hi-Res artwork asynchronously
-        if (localMaxDim < 900 && snapshot.title.isNotBlank()) {
-            upgradeHiResArtworkAsync(trackKey, snapshot.title, snapshot.artist, label)
-        }
-    }
-
-    private fun upgradeHiResArtworkAsync(expectedKey: String, title: String, artist: String, label: String) {
-        ioExecutor.execute {
-            try {
-                val query = URLEncoder.encode("$title $artist".trim(), "UTF-8")
-                val conn = (URL("https://itunes.apple.com/search?term=$query&media=music&entity=song&limit=3").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 3500
-                    readTimeout = 3500
-                    requestMethod = "GET"
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                if (expectedKey != lastTrackKey) return@execute
-                val results = JSONObject(body).optJSONArray("results") ?: return@execute
-                if (results.length() == 0) return@execute
-                val rawUrl = results.optJSONObject(0)?.optString("artworkUrl100", "") ?: ""
-                if (rawUrl.isBlank()) return@execute
-                val hiUrl = rawUrl.replace("100x100bb", "1400x1400bb").replace("100x100", "1400x1400")
-                val imgConn = (URL(hiUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4500
-                }
-                val hiBmp = imgConn.inputStream.use { BitmapFactory.decodeStream(it) }
-                imgConn.disconnect()
-                if (hiBmp != null && expectedKey == lastTrackKey && maxOf(hiBmp.width, hiBmp.height) >= 800) {
-                    encodeAndSendBitmap(hiBmp, label)
-                }
-            } catch (_: Throwable) {
-                // Offline or lookup miss: silently keep instant local notification bitmap
-            }
+        // Phase 3.30: Direct-source artwork ONLY (zero external keyword search).
+        // Prefer official MediaMetadata artUri directly from the active player session when higher-res or when bitmap is absent.
+        if (!snapshot.artUri.isNullOrBlank()) {
+            loadArtworkUriAsync(trackKey, snapshot.artUri, label, localMaxDim)
         }
     }
 
     private fun encodeAndSendBitmap(bitmap: Bitmap, label: String) {
         ioExecutor.execute {
             try {
-                val maxDim = 1600
+                val maxDim = 1400
                 val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1))
                 val scaled = if (scale < 1f) {
                     Bitmap.createScaledBitmap(
@@ -368,10 +334,19 @@ class MainActivity : AppCompatActivity() {
                         true
                     )
                 } else bitmap
-                val baos = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 96, baos)
-                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                val dataUrl = "data:image/jpeg;base64,$b64"
+                // Phase 3.30: Lossless PNG transfer to eliminate JPEG re-compression artifacts on direct covers
+                // (with automatic JPEG 98 fallback only if raw PNG exceeds 2.2 MB IPC budget)
+                val pngBaos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, pngBaos)
+                val dataUrl = if (pngBaos.size() <= 2_200_000) {
+                    val b64 = Base64.encodeToString(pngBaos.toByteArray(), Base64.NO_WRAP)
+                    "data:image/png;base64,$b64"
+                } else {
+                    val jpgBaos = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 98, jpgBaos)
+                    val b64 = Base64.encodeToString(jpgBaos.toByteArray(), Base64.NO_WRAP)
+                    "data:image/jpeg;base64,$b64"
+                }
                 val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setArtworkDataUrl(" +
                     "${JSONObject.quote(dataUrl)}, ${JSONObject.quote(label)})"
                 runOnUiThread {
@@ -382,15 +357,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadArtworkUriAsync(uriStr: String, label: String) {
+    private fun loadArtworkUriAsync(expectedKey: String, uriStr: String, label: String, currentMaxDim: Int) {
         ioExecutor.execute {
             try {
                 val bmp = if (uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
-                    URL(uriStr).openStream().use { BitmapFactory.decodeStream(it) }
+                    val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 3500
+                        readTimeout = 4000
+                        requestMethod = "GET"
+                    }
+                    try {
+                        conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    } finally {
+                        conn.disconnect()
+                    }
                 } else {
                     contentResolver.openInputStream(Uri.parse(uriStr))?.use { BitmapFactory.decodeStream(it) }
                 }
-                if (bmp != null) encodeAndSendBitmap(bmp, label)
+                if (bmp != null && expectedKey == lastTrackKey) {
+                    val uriMaxDim = maxOf(bmp.width, bmp.height)
+                    if (currentMaxDim == 0 || uriMaxDim > currentMaxDim) {
+                        encodeAndSendBitmap(bmp, label)
+                    }
+                }
             } catch (_: Throwable) {
             }
         }
