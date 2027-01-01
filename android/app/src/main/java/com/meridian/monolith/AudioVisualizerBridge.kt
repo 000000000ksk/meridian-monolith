@@ -23,11 +23,16 @@ class AudioVisualizerBridge(
         reverbTail: Float,
         pluck: Float,
         kickHit: Float,
-        snareHit: Float
+        snareHit: Float,
+        lowBass: Float,
+        crest: Float,
+        zcr: Float,
+        rolloff: Float
     ) -> Unit
 ) {
     private var visualizer: Visualizer? = null
     private var peakBass = 0.20f
+    private var peakLowBass = 0.18f
     private var peakMid = 0.18f
     private var peakTreble = 0.14f
     private var peakVocal = 0.16f
@@ -40,6 +45,8 @@ class AudioVisualizerBridge(
     private var prevMags = FloatArray(256)
     @Volatile private var waveRmsAvg = 0.04f
     @Volatile private var wavePluck = 0.0f
+    @Volatile private var waveCrest = 0.35f
+    @Volatile private var waveZcr = 0.20f
     private var lastEmitMs = 0L
 
     fun start(): Boolean {
@@ -47,7 +54,7 @@ class AudioVisualizerBridge(
         return try {
             val viz = Visualizer(0)
             val range = Visualizer.getCaptureSizeRange()
-            val captureSize = min(512, range[1]).coerceAtLeast(range[0])
+            val captureSize = min(1024, range[1]).coerceAtLeast(range[0])
             viz.captureSize = captureSize
             val rate = min(Visualizer.getMaxCaptureRate(), 60000)
             viz.setDataCaptureListener(
@@ -78,18 +85,26 @@ class AudioVisualizerBridge(
     private fun processWaveform(waveform: ByteArray) {
         var sumSq = 0.0
         var peak = 0f
+        var crossings = 0
+        var prevS = 0f
         val n = waveform.size
         for (i in 0 until n) {
             val s = ((waveform[i].toInt() and 0xFF) - 128) / 128.0f
             val a = abs(s)
             if (a > peak) peak = a
             sumSq += s * s
+            if (i > 0 && ((s >= 0f && prevS < 0f) || (s < 0f && prevS >= 0f))) crossings++
+            prevS = s
         }
         val rms = sqrt(sumSq / n).toFloat()
         val delta = rms - waveRmsAvg
         waveRmsAvg = waveRmsAvg * 0.80f + rms * 0.20f
         val transient = if (delta > 0.012f) min(1.0f, delta * 10.5f + peak * 0.28f) else 0f
         wavePluck = max(wavePluck * 0.70f, transient)
+        val crestNow = if (rms > 0.015f) (((peak / rms) - 1.25f) / 3.1f).coerceIn(0f, 1f) else 0.25f
+        waveCrest = waveCrest * 0.72f + crestNow * 0.28f
+        val zcrNow = if (n > 1) ((crossings.toFloat() / n.toFloat()) / 0.34f).coerceIn(0f, 1f) else 0f
+        waveZcr = waveZcr * 0.70f + zcrNow * 0.30f
     }
 
     private fun processFft(fft: ByteArray, sampleRateHz: Double) {
@@ -129,18 +144,21 @@ class AudioVisualizerBridge(
             return if (wTotal > 0.0) (sum / wTotal).toFloat() else 0f
         }
 
-        // Clean Sub-Bass isolation (35-115Hz) + Presence-weighted Mid (260-3400Hz) + Air Treble (3400-12000Hz)
-        val rawBass = avgBand(35.0, 115.0)
+        // Phase 3.42: Dual Bass Split (Sub-Bass 35-105Hz + Low-Bass Groove 105-260Hz) + Mid + Air Treble
+        val rawBass = avgBand(35.0, 105.0)
+        val rawLowBass = avgBand(105.0, 260.0)
         val rawMid = avgBand(260.0, 3400.0)
         val rawTreble = avgBand(3400.0, 12000.0)
         val rawVocal = avgBand(420.0, 3200.0)
 
-        peakBass = max(rawBass, max(peakBass * 0.9960f, 0.16f))
+        peakBass = max(rawBass, max(peakBass * 0.9960f, 0.15f))
+        peakLowBass = max(rawLowBass, max(peakLowBass * 0.9960f, 0.14f))
         peakMid = max(rawMid, max(peakMid * 0.9960f, 0.14f))
         peakTreble = max(rawTreble, max(peakTreble * 0.9960f, 0.10f))
         peakVocal = max(rawVocal, max(peakVocal * 0.9960f, 0.14f))
 
         val nBass = logLoud(min(1.0f, rawBass / peakBass))
+        val nLowBass = logLoud(min(1.0f, rawLowBass / peakLowBass))
         val nMid = logLoud(min(1.0f, rawMid / peakMid))
         val nTreble = logLoud(min(1.0f, rawTreble / peakTreble))
         val nVocal = logLoud(min(1.0f, rawVocal / peakVocal))
@@ -237,10 +255,29 @@ class AudioVisualizerBridge(
         }
         prevEnergy = prevEnergy * 0.70f + energyNow * 0.30f
 
+        // Spectral Rolloff (85% cumulative energy boundary)
+        var rolloff = 0.5f
+        if (wSum > 1e-5) {
+            val target85 = wSum * 0.85
+            var accE = 0.0
+            var rollHz = 2400.0
+            for (i in 1..pEnd) {
+                val re = fft[i * 2].toDouble()
+                val im = fft[i * 2 + 1].toDouble()
+                val mag = hypot(re, im) / 128.0
+                accE += mag * mag
+                if (accE >= target85) {
+                    rollHz = max(120.0, i * binHz)
+                    break
+                }
+            }
+            rolloff = ((ln(rollHz) - ln(200.0)) / (ln(7600.0) - ln(200.0))).toFloat().coerceIn(0f, 1f)
+        }
+
         val pluckNow = max(wavePluck, min(1.0f, attackSlope * 0.85f + snareHit * 0.65f))
         wavePluck *= 0.68f
 
-        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv, pluckNow, kickHit, snareHit)
+        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv, pluckNow, kickHit, snareHit, nLowBass, waveCrest, waveZcr, rolloff)
     }
 
     fun stop() {

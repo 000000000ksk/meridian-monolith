@@ -1,5 +1,15 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.42 (`v3.42.0` / Android `versionCode = 44`) — 2027-01-02
+- **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/AudioVisualizerBridge.kt`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **低音ライブエフェクトの復活＆高音圧サビ対応**:
+  - `audio-engine.js` のキック発光クラスター相対突出ゲートに上限 `0.88` と `rawKickHit` バイパスを導入し、バンド曲や EDM の連続低音サビで判定が 1.0 を超えて沈黙するバグを修正。
+  - `AudioVisualizerBridge.kt` の FFT キャプチャサイズを `512 -> 1024` へ倍増し、サブベース（35–105Hz）とローベース（105–260Hz）を2分離。
+  - `RELIEF_FRAG` の黒曜石ミラー床面へサブベース連動の低音フロアパルス（`subFloorGlow`）と広幅ホライゾンフラッシュを復活（`TRUE` モードでもジャケット色味を変えず床面で低音ライブ感を表現）。
+- **休眠・新規音響パラメータの活用（`uInhale` / `uBarAccent` / `uLowBass` / `uCrest` / `uZcr` / `uRolloff`）**:
+  - 波形からクレストファクター（音の抜け・尖り）とゼロ交差率（ZCR・歪みギター／シンバル空気感）、FFT から85%スペクトル・ロールオフ（音の広がり）をゼロ追加負荷で抽出し、17-float ブリッジで転送。
+  - `uInhale`（ブレイク直前の引き込み）× `uBarAccent`（小節頭キック解放）、`uRolloff`（ソロの親密さ↔サビの宇宙開放）、`uCrest`（粒子シャープ化）、`uLowBass`＋`uZcr`（黒曜石ミラーの流体うねり＆微細さざ波）をシェーダーへ統合。
+
 ## Phase 3.41 (`v3.41.0` / Android `versionCode = 43`) — 2027-01-01
 - **対象ファイル**: `index.html`, `styles.css`, `state-and-storage.js`, `shaders-relief.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **横画面編集バーの表示バグ完全修正**:

@@ -86,6 +86,9 @@ const POINT_VERT_HEADER = `
     uniform vec4 uEvPos[6];
     uniform vec4 uEvMeta[6];
     uniform float uVisStrength;
+    uniform float uLowBass;
+    uniform float uCrest;
+    uniform float uRolloff;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -328,7 +331,8 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         float armSpine = exp(-pow(gArm * (1.52 + uClimax * 0.45 + uOstinato * 0.42), 2.0));
         float armFlowEnv = pulseWaveEnv * (0.24 + 0.76 * armSpine) * (1.0 - isCoreBulge * 0.65);
         float starHighlight = isBrightStar * (0.28 + uSnare * 0.36 + tPiano * 0.24 + instantNoteHit * 0.74);
-        float pulseGalGlow = cosmosMotifGlow + (instantNoteHit * 0.82 + arpSweep) * (0.38 + 0.62 * armSpine) + uKickFlare * 0.28 * armSpine + starHighlight;
+        float barKickBoost = uKickFlare * (0.36 + 0.34 * uBarAccent);
+        float pulseGalGlow = cosmosMotifGlow + (instantNoteHit * 0.82 + arpSweep) * (0.38 + 0.62 * armSpine) + barKickBoost * armSpine + starHighlight;
         float pulseVis = (0.38 + reflexEnergy * 0.58 + uReverbTail * 0.12) * pulseGalGlow;
 
         // - ORBIT per-motif celestial orbit luminance + sweeping beat glow
@@ -378,6 +382,17 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
 
       float pShock = uTurbulence * uDrumHit * 0.35;
 
+      // Phase 3.42: Live Inhale (pre-drop pull-in) + Rolloff Spatial Openness + Low-Bass Groove + Kick Z-Depth Breath
+      if (isSpatial > 0.5) {
+        float activeLive = 1.0 - uModeW.z;
+        float rollOpen = mix(1.0, 0.90 + uRolloff * 0.22, activeLive);
+        float inhalePull = 1.0 - uInhale * 0.085 * activeLive;
+        float kickRelease = 1.0 + uKickFlare * (0.048 + 0.042 * uBarAccent) * uModeW.x;
+        pos.xy *= rollOpen * inhalePull * kickRelease;
+        pos.y += sin(uTime * 1.4 + pos.x * 2.2) * uLowBass * 0.022 * activeLive;
+        pos.z += (uKickFlare * (0.085 + 0.065 * uBarAccent) * uModeW.x - uInhale * 0.065) * activeLive;
+        vBokeh *= (1.0 - uCrest * 0.28);
+      }
       // Sculptural 3D depth expands dramatically during turbulent climaxes
       pos.z *= (1.36 + uTurbulence * 0.42 + uClimax * 0.28);
 

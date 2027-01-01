@@ -11,8 +11,8 @@ android {
         applicationId = "com.meridian.monolith"
         minSdk = 26
         targetSdk = 34
-        versionCode = 43
-        versionName = "3.41.0"
+        versionCode = 44
+        versionName = "3.42.0"
     }
 
     signingConfigs {

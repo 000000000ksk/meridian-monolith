@@ -71,6 +71,9 @@ const RELIEF_FRAG = `
     uniform float uSharpQuality;
     uniform float uViewportH;
     uniform vec2 uTexSize;
+    uniform float uLowBass;
+    uniform float uZcr;
+    uniform float uRolloff;
     uniform float uCosmosFrom;
     uniform float uCosmosTo;
     uniform float uCosmosMix;
@@ -384,7 +387,8 @@ const RELIEF_FRAG = `
       float scaleBreath = pulseScale * uModeW.x + orbitScale * uModeW.y;
       // Phase 3.40: Landscape tablet framing boost (fills tall vertical viewport gracefully at 1.00x zoom)
       float landScaleBoost = (uAspect > 1.15) ? mix(1.0, 1.24, smoothstep(1.15, 1.50, uAspect)) : 1.0;
-      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * landScaleBoost * (1.0 + scaleBreath);
+      float inhaleBreath = -uInhale * 0.030 * (1.0 - uModeW.z);
+      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * landScaleBoost * (1.0 + scaleBreath + inhaleBreath);
       vec2 p = world / scale;
       // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
       vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.072 + uBass * (uMotion > 1.5 ? 0.006 : 0.018) + uClimax * 0.014);
@@ -415,16 +419,23 @@ const RELIEF_FRAG = `
         float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
         float silkRipple = sin(dist * 42.0 - uTime * 0.85) * 0.0016 * uSilk;
         float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple;
+        float lowSwell = sin(dist * 28.0 - uTime * 2.2) * uLowBass * 0.0038;
+        float zcrShimmer = sin(dist * 145.0 + p.x * 24.0 - uTime * 11.0) * uZcr * 0.0012 * exp(-dist * 3.5);
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple + lowSwell + zcrShimmer;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
         reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * exp(-dist * 4.4);
       }
 
-      // Obsidian horizon sheen + Kick 3-Point Impact mirror flash
-      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.6, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.85);
-      float horizon = exp(-abs(p.y - baseY) * 145.0) * smoothstep(1.15, 0.12, abs(p.x)) * (0.09 + uBass * 0.06 + uKickFlare * 0.36 + drumSpot * 0.24) * (1.0 - uVacuumFreeze * 0.72);
+      // Obsidian horizon sheen + Restored Live Sub-Bass Mirror Floor Pulse (active in both Styled & TRUE modes)
+      float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.2, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.95);
+      float floorDist = max(0.0, baseY - p.y);
+      float subFloorGlow = (p.y < baseY)
+        ? exp(-floorDist * 6.5) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08) * (0.75 + 0.35 * uRolloff)
+        : 0.0;
+      float horizon = exp(-abs(p.y - baseY) * 115.0) * smoothstep(1.18, 0.12, abs(p.x)) * (0.10 + uBass * 0.10 + uKickFlare * 0.52 + drumSpot * 0.30) * (1.0 - uVacuumFreeze * 0.72)
+        + subFloorGlow * (1.0 - uVacuumFreeze * 0.65);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
       vec3 spaceHue = mix((uPreset >= 2.5) ? uAuraColor : hCol, uCompColor, uCompMode);
       // Spectral Color Temperature Shift (warm bass <-> cool crystal treble)

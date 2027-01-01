@@ -147,7 +147,10 @@ function extractPointLocs(prog) {
     uTrueColor: gl.getUniformLocation(prog, 'uTrueColor'),
     uEvPos: gl.getUniformLocation(prog, 'uEvPos'),
     uEvMeta: gl.getUniformLocation(prog, 'uEvMeta'),
-    uVisStrength: gl.getUniformLocation(prog, 'uVisStrength')
+    uVisStrength: gl.getUniformLocation(prog, 'uVisStrength'),
+    uLowBass: gl.getUniformLocation(prog, 'uLowBass'),
+    uCrest: gl.getUniformLocation(prog, 'uCrest'),
+    uRolloff: gl.getUniformLocation(prog, 'uRolloff')
   };
 }
 
@@ -266,7 +269,10 @@ function initWebGL() {
       uTrueColor: gl.getUniformLocation(reliefProg, 'uTrueColor'),
       uSharpQuality: gl.getUniformLocation(reliefProg, 'uSharpQuality'),
       uViewportH: gl.getUniformLocation(reliefProg, 'uViewportH'),
-      uTexSize: gl.getUniformLocation(reliefProg, 'uTexSize')
+      uTexSize: gl.getUniformLocation(reliefProg, 'uTexSize'),
+      uLowBass: gl.getUniformLocation(reliefProg, 'uLowBass'),
+      uZcr: gl.getUniformLocation(reliefProg, 'uZcr'),
+      uRolloff: gl.getUniformLocation(reliefProg, 'uRolloff')
     };
   } else {
     reportGlErrorOnce();
@@ -528,6 +534,9 @@ function renderFrame(now) {
     if (activeLocs.uEvPos) gl.uniform4fv(activeLocs.uEvPos, audioMetrics.evPos);
     if (activeLocs.uEvMeta) gl.uniform4fv(activeLocs.uEvMeta, audioMetrics.evMeta);
     gl.uniform1f(activeLocs.uVisStrength, audioMetrics.visStrength);
+    gl.uniform1f(activeLocs.uLowBass, audioMetrics.lowBass);
+    gl.uniform1f(activeLocs.uCrest, audioMetrics.crest);
+    gl.uniform1f(activeLocs.uRolloff, audioMetrics.rolloff);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
@@ -603,6 +612,9 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uSharpQuality, qpDraw.sharpLevel);
     gl.uniform1f(rLocs.uViewportH, canvas.height || window.innerHeight || 720);
     gl.uniform2f(rLocs.uTexSize, state.texW || 512, state.texH || 512);
+    gl.uniform1f(rLocs.uLowBass, audioMetrics.lowBass);
+    gl.uniform1f(rLocs.uZcr, audioMetrics.zcr);
+    gl.uniform1f(rLocs.uRolloff, audioMetrics.rolloff);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

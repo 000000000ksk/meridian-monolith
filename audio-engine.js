@@ -44,6 +44,7 @@
     inhale: 0.0, gravity: 0.0, heatHaze: 0.0, shimmer: 0.0,
     // Phase 3.20: Kick 3-Point Impact, Vacuum Freeze, Dolly-Zoom FOV, Color Temp & Hall Afterglow
     kickFlare: 0.0, vacuumFreeze: 0.0, dollyFov: 0.0, colorTemp: 0.0, afterglow: 0.0,
+    lowBass: 0.0, crest: 0.35, zcr: 0.20, rolloff: 0.50,
     // Phase 3.36: 6-Slot Instant Photonic Sound-Cluster Ring Buffer (Kick / Snare / Hi-Hat / Pitch-Pluck / Vocal)
     evPos: new Float32Array(24),
     evMeta: new Float32Array(24),
@@ -201,7 +202,7 @@
     const sens = 0.45 + effSen * 1.25;
 
     // Phase 3.16: Lower gentle-note floor so acoustic guitar & soft piano trigger instantaneously
-    let rawPluck = 0.0, rawKickHit = 0.0, rawSnareHit = 0.0;
+    let rawPluck = 0.0, rawKickHit = 0.0, rawSnareHit = 0.0, rawLowBass = -1, rawCrest = -1, rawZcr = -1, rawRolloff = -1;
     const dynExp = 1.64 - state.sen * 0.30;
     const dynBoost = 0.88 + state.sen * 0.44;
     const shapeBand = (v) => {
@@ -233,6 +234,10 @@
       if (typeof nf.pluck === 'number') rawPluck = Math.max(0.0, Math.min(1.0, nf.pluck * (0.82 + state.sen * 0.45)));
       if (typeof nf.kickHit === 'number') rawKickHit = Math.max(0.0, Math.min(1.0, nf.kickHit * (0.85 + state.sen * 0.45)));
       if (typeof nf.snareHit === 'number') rawSnareHit = Math.max(0.0, Math.min(1.0, nf.snareHit * (0.85 + state.sen * 0.45)));
+      if (typeof nf.lowBass === 'number') rawLowBass = shapeBand(nf.lowBass);
+      if (typeof nf.crest === 'number') rawCrest = Math.max(0.0, Math.min(1.0, nf.crest));
+      if (typeof nf.zcr === 'number') rawZcr = Math.max(0.0, Math.min(1.0, nf.zcr));
+      if (typeof nf.rolloff === 'number') rawRolloff = Math.max(0.0, Math.min(1.0, nf.rolloff));
       rawPitch = typeof nf.pitch === 'number'
         ? Math.max(0.0, Math.min(1.0, nf.pitch))
         : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
@@ -599,13 +604,12 @@
 
     // Phase 3.27: Pure Arm/Ring Energy Pulse (strictly sound-gated, zero silent firing, no fixed minimum floor)
     audioMetrics.waveCooldown = Math.max(0.0, audioMetrics.waveCooldown - dt);
-    const waveTrig = Math.max(rawKickHit, rawOnset * (nBass > 0.32 ? 0.85 : 0.35), rawPluck * 0.55);
-    const soundOpen = hasSignal && audioMetrics.quietGate > 0.25;
-    if (soundOpen && waveTrig > 0.42 && audioMetrics.waveCooldown <= 0.0) {
+    const waveTrig = Math.max(rawKickHit, rawOnset * (nBass > 0.26 ? 0.90 : 0.40), rawPluck * 0.55);
+    const soundOpen = hasSignal && audioMetrics.quietGate > 0.22;
+    if (soundOpen && waveTrig > 0.33 && audioMetrics.waveCooldown <= 0.0) {
       audioMetrics.wavePhase = 0.0;
-      // Proportional intensity with ZERO fixed floor (soft hits = whisper, strong kicks = full sweep)
-      audioMetrics.waveAmp = Math.min(1.0, (waveTrig - 0.32) * 1.35);
-      audioMetrics.waveCooldown = 0.36 + (1.0 - Math.min(1.0, waveTrig)) * 0.24;
+      audioMetrics.waveAmp = Math.min(1.0, (waveTrig - 0.22) * 1.45);
+      audioMetrics.waveCooldown = 0.28 + (1.0 - Math.min(1.0, waveTrig)) * 0.22;
     }
     if (audioMetrics.wavePhase >= 0.0) {
       audioMetrics.wavePhase += dt * (0.85 + audioMetrics.climax * 0.32 + audioMetrics.tempoNorm * 0.18);
@@ -805,12 +809,20 @@
     audioMetrics.shimmer += (shimTarget - audioMetrics.shimmer) * Math.min(1.0, dt * (shimTarget > audioMetrics.shimmer ? 10.0 : 4.0));
 
     // Phase 3.20: Kick 3-Point Impact Flare, Vacuum Freeze, Dolly-Zoom FOV, Color Temp & Hall Afterglow
-    const kickTrig = hasSignal ? Math.max(audioMetrics.kickPulse, rawKickHit * 1.15) : 0.0;
+    const kickTrig = hasSignal ? Math.max(audioMetrics.kickPulse, rawKickHit * 1.25) : 0.0;
     if (kickTrig > audioMetrics.kickFlare) {
-      audioMetrics.kickFlare = Math.min(1.0, kickTrig * 1.15);
+      audioMetrics.kickFlare = Math.min(1.0, kickTrig * 1.25);
     } else {
-      audioMetrics.kickFlare *= Math.exp(-dt * 4.4);
+      audioMetrics.kickFlare *= Math.exp(-dt * 3.8);
     }
+    const lbTarget = hasSignal ? (rawLowBass >= 0 ? rawLowBass : Math.min(1.0, nBass * 0.72 + nMid * 0.28)) : 0.0;
+    audioMetrics.lowBass += (lbTarget - audioMetrics.lowBass) * Math.min(1.0, dt * (lbTarget > audioMetrics.lowBass ? 8.0 : 3.2));
+    const crTarget = hasSignal ? (rawCrest >= 0 ? rawCrest : Math.max(0.15, Math.min(1.0, 0.32 + rawOnset * 0.55 - audioMetrics.sustain * 0.22))) : 0.30;
+    audioMetrics.crest += (crTarget - audioMetrics.crest) * Math.min(1.0, dt * 6.5);
+    const zcrTarget = hasSignal ? (rawZcr >= 0 ? rawZcr : Math.min(1.0, nTreble * 0.75 + rawOnset * 0.25)) : 0.15;
+    audioMetrics.zcr += (zcrTarget - audioMetrics.zcr) * Math.min(1.0, dt * 7.5);
+    const roTarget = hasSignal ? (rawRolloff >= 0 ? rawRolloff : Math.max(0.15, Math.min(1.0, 0.28 + nMid * 0.36 + nTreble * 0.42))) : 0.42;
+    audioMetrics.rolloff += (roTarget - audioMetrics.rolloff) * Math.min(1.0, dt * 2.8);
 
     const vacTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.breakFreeze * 1.05 + Math.max(0.0, 0.24 - energy) * 3.2))
@@ -928,14 +940,15 @@
       const promRatio = 1.52 - sen * 0.28;   // Required prominence above rolling baseline
       const orbitA = audioMetrics.orbitPhase * 0.42 + audioMetrics.flowTime * 0.45;
 
-      // Type 0: KICK / BASS DRUM -> Deep luminous core bloom near lower obsidian horizon (480ms graceful fade)
-      const kickScore = Math.max(kIn * 0.95, dBass * 2.4 + (rawKickHit > 0 ? rawKickHit * 0.85 : 0));
-      const kickProm = nBass > Math.max(0.14, audioMetrics.evAvgBass * promRatio);
-      if (audioMetrics.evCd[0] <= 0 && kickProm && kickScore > 0.34 * threshScale) {
-        const kx = Math.sin(orbitA * 1.5) * 0.26 + audioMetrics.drumPan * 0.22;
+      // Type 0: KICK / BASS DRUM -> Deep luminous core bloom near lower obsidian horizon (Phase 3.42: ceiling-safe for loud rock/EDM choruses)
+      const kickScore = Math.max(kIn * 1.05, dBass * 2.6 + (rawKickHit > 0 ? rawKickHit * 0.98 : 0));
+      const kickBaselineGate = Math.min(0.88, Math.max(0.14, audioMetrics.evAvgBass * promRatio));
+      const kickProm = (nBass > kickBaselineGate) || (rawKickHit > 0.34) || (kIn > 0.40);
+      if (audioMetrics.evCd[0] <= 0 && kickProm && kickScore > 0.28 * threshScale) {
+        const kx = Math.sin(orbitA * 1.5) * 0.30 + audioMetrics.drumPan * 0.24;
         const ky = -0.34 + Math.cos(orbitA * 1.2) * 0.07;
-        spawnPhotonicCluster(0, Math.min(1.0, kickScore * 0.95), kx, ky, 0.06, 0.28, 0.48, 0.12);
-        audioMetrics.evCd[0] = 0.22;
+        spawnPhotonicCluster(0, Math.min(1.0, kickScore * 1.05), kx, ky, 0.06, 0.32, 0.48, 0.12);
+        audioMetrics.evCd[0] = 0.19;
       }
 
       // Type 1: SNARE / RIMSHOT / CLAP -> Crisp star-cluster bloom on alternating upper flanks (340ms fade)
