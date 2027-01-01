@@ -1,5 +1,15 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.41 (`v3.41.0` / Android `versionCode = 43`) — 2027-01-01
+- **対象ファイル**: `index.html`, `styles.css`, `state-and-storage.js`, `shaders-relief.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **横画面編集バーの表示バグ完全修正**:
+  - `#control-sheet` を `#player-anchor` から独立した DOM 兄弟要素へ分離し、CSS `transform` による `position: fixed` 包含ブロック化（編集バーが画面下端へ落ちる現象）を根本解消。横画面では確実に画面右端（再生バーが右側にある場合は左端へ自動回避）に全項目収まるサイドドロワーとして表示。
+- **再生バー（ミニプレイヤー）の自由ドラッグ移動**:
+  - `#mini-player` の曲名／空き領域を 8px 以上ドラッグすることで画面内の好きな位置へ自由配置でき、画面比率（`rx, ry`）として永続化。曲名ダブルタップで中央下の標準位置へリセット可能。
+- **タブレット高解像度ネイティブ優先＆5タップ Catmull-Rom 補間**:
+  - `QUALITY_PROFILES` を「解像度はネイティブ優先・軽量化は粒子数で稼ぐ」方針へ刷新（`BALANCED` DPR 上限 `2.60` / 粒子 `12万`、`ULTRA` DPR 上限 `3.00`、`ADAPT` 初期値 OFF）。
+  - `RELIEF_FRAG` に 5タップ Catmull-Rom バイキュービック補間を導入し、低解像度アートワークのタブレット拡大時の粗さを大幅に改善。
+
 ## Phase 3.40 (`v3.40.0` / Android `versionCode = 42`) — 2026-12-31
 - **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `shaders-relief.js`, `state-and-storage.js`, `geometry-sampler.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **タブレット曲送り時のタイトル・カバー追従強化**:

@@ -177,8 +177,33 @@
       0 14px 36px rgba(0, 0, 0, 0.46);
   }
 
+  #player-anchor.has-custom-pos {
+    bottom: auto !important;
+    right: auto !important;
+    transform: none !important;
+  }
+
+  #player-anchor.has-custom-pos.is-hidden {
+    transform: translateY(10px) !important;
+  }
+
+  #player-anchor.is-dragging {
+    transition: none !important;
+  }
+
+  #mini-player {
+    touch-action: none;
+  }
+
   #control-sheet {
-    width: 100%;
+    position: fixed;
+    z-index: 25;
+    left: calc(14px + env(safe-area-inset-left));
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    width: min(334px, calc(100vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-height: calc(100dvh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 12px;
     border-radius: 18px;
     background: linear-gradient(165deg, rgba(10, 11, 16, 0.90) 0%, rgba(5, 6, 9, 0.94) 100%) !important;
@@ -824,7 +849,7 @@
     padding: 0 4px;
   }
 
-  /* Phase 3.38: Native Tablet Landscape Layout (Floating Center Dock + Right-Side Control Drawer) */
+  /* Phase 3.41: Native Tablet Landscape Layout (Independent Viewport-Fixed Side Drawer + Draggable Center Dock) */
   @media (min-width: 768px) and (orientation: landscape) {
     #player-anchor {
       left: 50%;
@@ -838,29 +863,28 @@
       transform: translate(-50%, 10px);
     }
     #control-sheet {
-      position: fixed;
       top: calc(16px + env(safe-area-inset-top));
       right: calc(16px + env(safe-area-inset-right));
-      bottom: calc(16px + env(safe-area-inset-bottom));
+      bottom: auto;
       left: auto;
       width: 344px;
       max-width: calc(100vw - 32px);
-      max-height: calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-      overflow-y: auto;
-      overscroll-behavior: contain;
+      max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       padding: 14px;
       border-radius: 20px;
       gap: 11px;
       transform: translateX(calc(100% + 28px));
       transform-origin: right center;
     }
-    #control-sheet.is-open {
-      transform: translateX(0);
+    #control-sheet.sheet-left {
+      left: calc(16px + env(safe-area-inset-left));
+      right: auto;
+      transform: translateX(calc(-100% - 28px));
+      transform-origin: left center;
     }
-    #player-anchor.is-hidden #control-sheet {
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
+    #control-sheet.is-open,
+    #control-sheet.sheet-left.is-open {
+      transform: translateX(0);
     }
   }
 
@@ -876,18 +900,19 @@
       transform: translateY(10px);
     }
     #control-sheet {
-      position: relative;
-      top: auto; right: auto; bottom: auto; left: auto;
-      width: 100%;
-      max-height: none;
-      overflow-y: visible;
+      top: calc(10px + env(safe-area-inset-top));
+      right: calc(12px + env(safe-area-inset-right));
+      bottom: auto;
+      left: auto;
+      width: min(304px, calc(100vw - 24px));
+      max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       padding: 10px;
       gap: 8px;
-      transform: translateY(8px) scale(0.985);
-      transform-origin: bottom left;
+      transform: translateX(calc(100% + 24px));
+      transform-origin: right center;
     }
     #control-sheet.is-open {
-      transform: translateY(0) scale(1);
+      transform: translateX(0);
     }
     .dial-ring { width: 68px; height: 68px; }
     .dial-knob { width: 52px; height: 52px; }

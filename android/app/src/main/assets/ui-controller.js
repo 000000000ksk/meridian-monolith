@@ -637,8 +637,124 @@
     if (file) handleAudioFile(file);
   });
 
-  metaCol.addEventListener('click', () => { haptic(6); setSheetOpen(!state.sheetOpen); });
-  btnSheet.addEventListener('click', () => { haptic(6); setSheetOpen(!state.sheetOpen); });
+  let dockDragActive = false, dockDragMoved = false, dockJustDragged = false;
+  let dockStartX = 0, dockStartY = 0, dockOrigLeft = 0, dockOrigTop = 0;
+
+  function updateSheetSide() {
+    const isTabletLand = window.innerWidth >= 768 && window.innerWidth > window.innerHeight;
+    if (!isTabletLand || !state.dockPos) {
+      controlSheet.classList.remove('sheet-left');
+      return;
+    }
+    const rect = playerAnchor.getBoundingClientRect();
+    const centerX = rect.left + rect.width * 0.5;
+    controlSheet.classList.toggle('sheet-left', centerX > window.innerWidth * 0.62);
+  }
+
+  function applyDockPos() {
+    if (!state.dockPos || typeof state.dockPos.rx !== 'number' || typeof state.dockPos.ry !== 'number') {
+      playerAnchor.classList.remove('has-custom-pos');
+      playerAnchor.style.left = '';
+      playerAnchor.style.top = '';
+      updateSheetSide();
+      return;
+    }
+    playerAnchor.classList.add('has-custom-pos');
+    const rect = playerAnchor.getBoundingClientRect();
+    const w = Math.max(200, rect.width || 334);
+    const h = Math.max(52, rect.height || 64);
+    const pad = 12;
+    const maxL = Math.max(pad, window.innerWidth - w - pad);
+    const maxT = Math.max(pad, window.innerHeight - h - pad);
+    const left = Math.round(pad + Math.max(0, Math.min(1, state.dockPos.rx)) * Math.max(0, maxL - pad));
+    const top = Math.round(pad + Math.max(0, Math.min(1, state.dockPos.ry)) * Math.max(0, maxT - pad));
+    playerAnchor.style.left = left + 'px';
+    playerAnchor.style.top = top + 'px';
+    updateSheetSide();
+  }
+
+  miniPlayer.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.circle-btn, #thumb-btn')) return;
+    dockDragActive = true;
+    dockDragMoved = false;
+    dockStartX = e.clientX;
+    dockStartY = e.clientY;
+    const rect = playerAnchor.getBoundingClientRect();
+    dockOrigLeft = rect.left;
+    dockOrigTop = rect.top;
+    if (miniPlayer.setPointerCapture) {
+      try { miniPlayer.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+  });
+
+  miniPlayer.addEventListener('pointermove', (e) => {
+    if (!dockDragActive) return;
+    const dx = e.clientX - dockStartX;
+    const dy = e.clientY - dockStartY;
+    if (!dockDragMoved && Math.hypot(dx, dy) > 8) {
+      dockDragMoved = true;
+      playerAnchor.classList.add('is-dragging', 'has-custom-pos');
+      scheduleUiAutoHide();
+    }
+    if (!dockDragMoved) return;
+    const rect = playerAnchor.getBoundingClientRect();
+    const w = Math.max(200, rect.width || 334);
+    const h = Math.max(52, rect.height || 64);
+    const pad = 12;
+    const maxL = Math.max(pad, window.innerWidth - w - pad);
+    const maxT = Math.max(pad, window.innerHeight - h - pad);
+    const left = Math.max(pad, Math.min(maxL, dockOrigLeft + dx));
+    const top = Math.max(pad, Math.min(maxT, dockOrigTop + dy));
+    playerAnchor.style.left = Math.round(left) + 'px';
+    playerAnchor.style.top = Math.round(top) + 'px';
+  });
+
+  function finishDockDrag(e) {
+    if (!dockDragActive) return;
+    dockDragActive = false;
+    playerAnchor.classList.remove('is-dragging');
+    if (miniPlayer.releasePointerCapture && e && e.pointerId !== undefined) {
+      try { miniPlayer.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    if (dockDragMoved) {
+      dockJustDragged = true;
+      setTimeout(() => { dockJustDragged = false; }, 120);
+      const rect = playerAnchor.getBoundingClientRect();
+      const pad = 12;
+      const spanX = Math.max(1, window.innerWidth - rect.width - pad * 2);
+      const spanY = Math.max(1, window.innerHeight - rect.height - pad * 2);
+      state.dockPos = {
+        rx: Math.max(0, Math.min(1, (rect.left - pad) / spanX)),
+        ry: Math.max(0, Math.min(1, (rect.top - pad) / spanY))
+      };
+      updateSheetSide();
+      savePrefsToIDB();
+      scheduleUiAutoHide();
+    }
+  }
+  miniPlayer.addEventListener('pointerup', finishDockDrag);
+  miniPlayer.addEventListener('pointercancel', finishDockDrag);
+
+  metaCol.addEventListener('dblclick', () => {
+    if (!state.dockPos) return;
+    haptic(8);
+    state.dockPos = null;
+    applyDockPos();
+    savePrefsToIDB();
+    showToast('Player · Reset Position');
+  });
+
+  metaCol.addEventListener('click', () => {
+    if (dockJustDragged) return;
+    haptic(6);
+    updateSheetSide();
+    setSheetOpen(!state.sheetOpen);
+  });
+  btnSheet.addEventListener('click', () => {
+    haptic(6);
+    updateSheetSide();
+    setSheetOpen(!state.sheetOpen);
+  });
   function triggerSkipNext() {
     haptic(8);
     if (window.MeridianAndroid && typeof window.MeridianAndroid.skipNext === 'function') {
@@ -860,11 +976,11 @@
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resizeCanvas, 60);
+    resizeTimer = setTimeout(() => { resizeCanvas(); applyDockPos(); }, 60);
   });
   window.addEventListener('orientationchange', () => {
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resizeCanvas, 120);
+    resizeTimer = setTimeout(() => { resizeCanvas(); applyDockPos(); }, 120);
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -920,7 +1036,11 @@
         if (typeof prefs.fpsCapIdx === 'number') state.fpsCapIdx = Math.max(0, Math.min(FPS_CAPS.length - 1, prefs.fpsCapIdx | 0));
         if (typeof prefs.orientMode === 'number') state.orientMode = Math.max(0, Math.min(ORIENT_MODES.length - 1, prefs.orientMode | 0));
         if (typeof prefs.adaptiveDpr === 'boolean') state.adaptiveDpr = prefs.adaptiveDpr;
+        if (prefs.dockPos && typeof prefs.dockPos.rx === 'number' && typeof prefs.dockPos.ry === 'number') {
+          state.dockPos = { rx: prefs.dockPos.rx, ry: prefs.dockPos.ry };
+        }
         resizeCanvas();
+        applyDockPos();
         applyOrientationMode();
         if (typeof prefs.lum === 'number') state.lum = Math.max(0.25, prefs.lum);
         if (typeof prefs.den === 'number') state.den = prefs.den;

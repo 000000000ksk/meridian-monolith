@@ -77,6 +77,31 @@ const RELIEF_FRAG = `
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
+    // Phase 3.41: 5-tap Catmull-Rom bicubic filter (sharp photography-grade upscaling for 300-640px covers)
+    vec3 sampleCatmullRom5(vec2 uv, vec2 ts) {
+      vec2 pos = uv * ts;
+      vec2 center = floor(pos - 0.5) + 0.5;
+      vec2 f = pos - center;
+      vec2 f2 = f * f;
+      vec2 f3 = f2 * f;
+      vec2 w0 = f2 - 0.5 * (f3 + f);
+      vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+      vec2 w3 = 0.5 * (f3 - f2);
+      vec2 w2 = 1.0 - w0 - w1 - w3;
+      vec2 w12 = w1 + w2;
+      vec2 tc0 = (center - 1.0) / ts;
+      vec2 tc3 = (center + 2.0) / ts;
+      vec2 tc12 = (center + w2 / max(w12, vec2(0.0001))) / ts;
+      vec3 res =
+        texture2D(uTex, clamp(vec2(tc12.x, tc0.y), 0.0, 1.0)).rgb * (w12.x * w0.y) +
+        texture2D(uTex, clamp(vec2(tc0.x, tc12.y), 0.0, 1.0)).rgb * (w0.x * w12.y) +
+        texture2D(uTex, clamp(vec2(tc12.x, tc12.y), 0.0, 1.0)).rgb * (w12.x * w12.y) +
+        texture2D(uTex, clamp(vec2(tc3.x, tc12.y), 0.0, 1.0)).rgb * (w3.x * w12.y) +
+        texture2D(uTex, clamp(vec2(tc12.x, tc3.y), 0.0, 1.0)).rgb * (w12.x * w3.y);
+      float wSum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+      return clamp(res / max(0.0001, wSum), 0.0, 1.0);
+    }
+
     vec3 gradeGem(vec3 rgb, float luma, vec2 p, float edge, float glint) {
       float bandA = sin(p.y * 5.2 + p.x * 3.4 + sin(p.x * 2.1 - p.y * 1.7) * 0.6) * 0.5 + 0.5;
       float bandB = sin(p.y * 9.5 - p.x * 4.8 + 1.1) * 0.5 + 0.5;
@@ -170,17 +195,16 @@ const RELIEF_FRAG = `
 
       if (uvP.x < 0.0 || uvP.x > 1.0 || uvP.y < 0.0 || uvP.y > 1.0) return vec4(0.0);
 
-      // Phase 3.40: Zero-extra-fetch Cubic-Hermite Upscale for low-res covers + Resolution-Adaptive 8-Neighbor CAS
+      // Phase 3.41: 5-Tap Catmull-Rom Bicubic Upscaling for low-res covers + Resolution-Adaptive 8-Neighbor CAS
       vec2 safeTs = max(uTexSize, vec2(256.0));
       float minTs = min(safeTs.x, safeTs.y);
-      float lowResFactor = smoothstep(1150.0, 420.0, minTs);
-      vec2 texGrid = uvP * safeTs + 0.5;
-      vec2 texI = floor(texGrid);
-      vec2 texF = fract(texGrid);
-      vec2 cubicF = texF * texF * (3.0 - 2.0 * texF);
-      vec2 uvSample = clamp(mix(uvP, (texI + cubicF - 0.5) / safeTs, lowResFactor * 0.72), 0.0, 1.0);
-
+      float lowResFactor = smoothstep(1300.0, 420.0, minTs);
+      vec2 uvSample = uvP;
       vec4 texC = texture2D(uTex, uvSample);
+      if (lowResFactor > 0.05) {
+        vec3 bicubicRgb = sampleCatmullRom5(uvSample, safeTs);
+        texC.rgb = mix(texC.rgb, bicubicRgb, lowResFactor * 0.85);
+      }
       float invPx = clamp(1.0 / max(512.0, uViewportH * 0.85), 0.00050, 0.00125);
       vec2 px = max(vec2(invPx), (1.0 / safeTs) * 0.92);
       vec3 cL = texture2D(uTex, clamp(uvSample - vec2(px.x, 0.0), 0.0, 1.0)).rgb;

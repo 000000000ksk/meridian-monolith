@@ -9,9 +9,9 @@
   const QUALITY_MODES = ['ECO', 'BALANCED', 'ULTRA'];
   const QUALITY_LABELS = ['ECO', 'BAL', 'ULT'];
   const QUALITY_PROFILES = [
-    { dprMax: 1.25, maxPoints: 90000,  texMax: 1024, scanDim: 512, sharpLevel: 0.0  },
-    { dprMax: 1.95, maxPoints: 150000, texMax: 2048, scanDim: 512, sharpLevel: 0.65 },
-    { dprMax: 2.50, maxPoints: 240000, texMax: 4096, scanDim: 768, sharpLevel: 1.0  }
+    { dprMax: 1.75, maxPoints: 70000,  texMax: 1536, scanDim: 512, sharpLevel: 0.45 },
+    { dprMax: 2.60, maxPoints: 120000, texMax: 2048, scanDim: 512, sharpLevel: 0.78 },
+    { dprMax: 3.00, maxPoints: 240000, texMax: 4096, scanDim: 768, sharpLevel: 1.0  }
   ];
   const FPS_CAPS = [0, 60, 30];
   const FPS_LABELS = ['FPS AUTO', '60FPS', '30FPS'];
@@ -87,8 +87,9 @@
     qualityMode: IS_TABLET_DEFAULT ? 1 : 2,
     fpsCapIdx: 0,
     orientMode: 0,
-    adaptiveDpr: true,
-    adaptiveDprScale: 1.0
+    adaptiveDpr: false,
+    adaptiveDprScale: 1.0,
+    dockPos: null
   };
 
   function getActiveQualityProfile() {
@@ -434,7 +435,7 @@
       id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode, trueColor: state.trueColor,
       lum: state.lum, den: state.den, sen: state.sen,
       pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs,
-      qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr
+      qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr, dockPos: state.dockPos
     };
     try {
       const json = JSON.stringify(payload);
