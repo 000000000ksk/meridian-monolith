@@ -70,6 +70,9 @@ const POINT_VERT_HEADER = `
     uniform float uWaveUndulate;
     uniform float uWaveFreq;
     uniform float uUndulPhase;
+    uniform float uAfterglow;
+    uniform float uTonality;
+    uniform float uWindX;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -376,9 +379,10 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         float wTravel = sin(rWave * wK - uUndulPhase) * uModeW.x;
         float wStand  = sin(pos.x * (wK * 0.62) + uUndulPhase * 0.42) * cos(pos.y * (wK * 0.52) - uUndulPhase * 0.34) * uModeW.y;
         float wAmp = uWaveUndulate * activeLive * smoothstep(0.08, 0.55, rWave);
+        pos.x += uWindX * (0.042 + abs(pos.z) * 0.032) * activeLive;
         pos.y += (sin(uTime * 1.4 + pos.x * 2.2) * uLowBass * 0.022 + (wTravel * 0.036 + wStand * 0.024) * wAmp) * activeLive;
         pos.z += (uKickFlare * (0.085 + 0.065 * uBarAccent) * uModeW.x - uInhale * 0.065 + (wTravel * 0.072 + wStand * 0.042) * wAmp) * activeLive;
-        vBokeh *= (1.0 - uCrest * 0.28);
+        vBokeh *= (1.0 - uCrest * 0.28) * mix(1.16, 0.86, uTonality);
       }
       // Sculptural 3D depth expands dramatically during turbulent climaxes
       pos.z *= (1.36 + uTurbulence * 0.42 + uClimax * 0.28);
@@ -471,7 +475,7 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
       float softAlphaScale = isVelvet > 0.5 ? 0.58 : (isSoftPalette > 0.5 ? 0.78 : 1.0);
       float flowBoost = (isSpatial > 0.5 ? (1.38 + uSustain * 0.30) : vocalSoftBloom) * pitchLumBias * softAlphaScale;
       float alphaCap = isVelvet > 0.5 ? 0.68 : (isSoftPalette > 0.5 ? 0.82 : mix(0.88, 0.98, max(isChroma, step(0.25, vSpark))));
-      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * subPxAtten * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
+      vAlpha = clamp((baseAlpha * chromaAlphaBoost + sparkAlphaAdd * softAlphaScale) * flowBoost * flowAlphaMul * uDensityComp * transAlpha * subPxAtten * (0.30 + uLum * 0.95) * (1.0 + uBass * 0.18 + uAfterglow * 0.14 + glint * 0.80 + pShock * 0.55), 0.0, alphaCap);
       vLayer = layer;
       vSeed = seed;
     }

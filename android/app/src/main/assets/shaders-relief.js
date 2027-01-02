@@ -72,6 +72,10 @@ const RELIEF_FRAG = `
     uniform float uWaveFreq;
     uniform float uUndulPhase;
     uniform float uJktWaveMode;
+    uniform float uAfterglow;
+    uniform float uTonality;
+    uniform float uWindX;
+    uniform float uBeatPulse;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
@@ -430,14 +434,14 @@ const RELIEF_FRAG = `
         float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
         float lowSwell = sin(dist * 28.0 - uTime * 2.2) * uLowBass * 0.0038;
         float zcrShimmer = sin(dist * 145.0 + p.x * 24.0 - uTime * 11.0) * uZcr * 0.0012 * exp(-dist * 3.5);
-        float mirrorWave = sin(dist * mix(26.0, 48.0, uWaveFreq) + p.x * 3.8 - uUndulPhase * 1.15) * uWaveUndulate * 0.0048 * smoothstep(0.0, 0.14, dist);
+        float mirrorWave = sin(dist * mix(26.0, 48.0, uWaveFreq) + p.x * (3.8 + uWindX * 2.0) - uUndulPhase * 1.15) * uWaveUndulate * 0.0048 * smoothstep(0.0, 0.14, dist);
         float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple + lowSwell + zcrShimmer + mirrorWave;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
         // Phase 3.45.2: Strict zero-reaching vertical melt + gentle depth-corner feathering into OLED void
         float depthFrac = clamp(dist / 0.86, 0.0, 1.0);
-        float reflFadeV = exp(-dist * 3.8) * pow(1.0 - smoothstep(0.0, 0.86, dist), 2.0);
+        float reflFadeV = exp(-dist * mix(4.2, 3.0, uAfterglow)) * pow(1.0 - smoothstep(0.0, 0.86, dist), 2.0);
         float reflEdgeFade = 1.0 - smoothstep(spanX * mix(1.06, 0.72, depthFrac), spanX * mix(1.16, 1.02, depthFrac), abs(p.x + floorParallaxX));
         reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * (reflFadeV * reflEdgeFade);
       }
@@ -446,9 +450,9 @@ const RELIEF_FRAG = `
       float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.2, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.95);
       float floorDist = max(0.0, baseY - p.y);
       float subFloorGlow = (p.y < baseY)
-        ? exp(-floorDist * 6.5) * (1.0 - smoothstep(0.0, 0.86, floorDist)) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08) * (0.75 + 0.35 * uRolloff)
+        ? exp(-floorDist * 6.5) * (1.0 - smoothstep(0.0, 0.86, floorDist)) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08 + uAfterglow * 0.08) * (0.75 + 0.35 * uRolloff)
         : 0.0;
-      float horizon = exp(-abs(p.y - baseY) * 115.0) * smoothstep(1.18, 0.12, abs(p.x)) * (0.10 + uBass * 0.10 + uKickFlare * 0.52 + drumSpot * 0.30) * (1.0 - uVacuumFreeze * 0.72)
+      float horizon = exp(-abs(p.y - baseY) * 115.0) * smoothstep(1.18, 0.12, abs(p.x)) * (0.10 + uBass * 0.10 + uKickFlare * 0.52 + uBeatPulse * 0.16 * (1.0 - uModeW.z) + drumSpot * 0.30) * (1.0 - uVacuumFreeze * 0.72)
         + subFloorGlow * (1.0 - uVacuumFreeze * 0.65);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
       vec3 spaceHue = mix((uPreset >= 2.5) ? uAuraColor : hCol, uCompColor, uCompMode);
@@ -458,7 +462,7 @@ const RELIEF_FRAG = `
 
       // Phase 3.29 + 3.35: Soft-knee highlight protection & TRUE 1:1 no-blowout bypass
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
-      float stageGain = mix(mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + uKickFlare * 0.08 * eyeCare, 1.0, uTrueColor);
+      float stageGain = mix(mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + (uKickFlare * 0.08 + (uTonality - 0.5) * 0.05) * eyeCare, 1.0, uTrueColor);
       mainCol.rgb *= stageGain;
       vec3 softMain = mainCol.rgb / (1.0 + max(vec3(0.0), mainCol.rgb - 0.70) * 0.68);
       mainCol.rgb = mix(softMain, min(mainCol.rgb, vec3(0.96)), uTrueColor);

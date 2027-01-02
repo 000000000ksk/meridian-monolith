@@ -1,5 +1,14 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.46 (`v3.46.0` / Android `versionCode = 50`)
+- **対象ファイル**: `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **4つの直交心理音響パラメータのシェーダー接続（Step 1）**:
+  - **`uAfterglow`（ホール残響テール）**: 黒曜石ミラー反射の減衰係数（`mix(4.2, 3.0, uAfterglow)`）と床グロー残照、星屑輝度の下支えへ連動。音の余韻がある間だけ反射と星屑がゆっくり残り、無音でスッと闇へ沈む演出を実装。
+  - **`uTonality`（純音度・音の澄み具合）**: 星屑のフォーカス（`vBokeh *= mix(1.16, 0.86, uTonality)`）とStyledモード時のジャケット明瞭度へ連動（`TRUE` モード時は完全バイパス）。
+  - **`uWindX`（ドラム連動の左右空間気流）**: 星屑の奥行き別横ドリフト（`STILL` 時は `0`）および黒曜石ミラー波紋の傾きへ連動し、立体的な左右の空気感を付与。
+  - **`uBeatPulse`（テンポ確信度付き1拍ビート呼吸）**: 黒曜石地平線ラインへ規則的な1拍呼吸を追加（`STILL` 時は `0`）。
+- **検証結果**: JS結合構文検査・強化版シェーダー監査（二重宣言ゼロ・未使用ゼロ含む）・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.45.2 (`v3.45.2` / Android `versionCode = 49`)
 - **対象ファイル**: `shaders-relief.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **黒曜石ミラー反射の完全ゼロ到達グラデーション溶け込み**:

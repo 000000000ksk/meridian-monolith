@@ -131,7 +131,10 @@ function extractPointLocs(prog) {
     uSongRange: gl.getUniformLocation(prog, 'uSongRange'),
     uWaveUndulate: gl.getUniformLocation(prog, 'uWaveUndulate'),
     uWaveFreq: gl.getUniformLocation(prog, 'uWaveFreq'),
-    uUndulPhase: gl.getUniformLocation(prog, 'uUndulPhase')
+    uUndulPhase: gl.getUniformLocation(prog, 'uUndulPhase'),
+    uAfterglow: gl.getUniformLocation(prog, 'uAfterglow'),
+    uTonality: gl.getUniformLocation(prog, 'uTonality'),
+    uWindX: gl.getUniformLocation(prog, 'uWindX')
   };
 }
 
@@ -251,7 +254,11 @@ function initWebGL() {
       uWaveUndulate: gl.getUniformLocation(reliefProg, 'uWaveUndulate'),
       uWaveFreq: gl.getUniformLocation(reliefProg, 'uWaveFreq'),
       uUndulPhase: gl.getUniformLocation(reliefProg, 'uUndulPhase'),
-      uJktWaveMode: gl.getUniformLocation(reliefProg, 'uJktWaveMode')
+      uJktWaveMode: gl.getUniformLocation(reliefProg, 'uJktWaveMode'),
+      uAfterglow: gl.getUniformLocation(reliefProg, 'uAfterglow'),
+      uTonality: gl.getUniformLocation(reliefProg, 'uTonality'),
+      uWindX: gl.getUniformLocation(reliefProg, 'uWindX'),
+      uBeatPulse: gl.getUniformLocation(reliefProg, 'uBeatPulse')
     };
   } else {
     reportGlErrorOnce();
@@ -497,6 +504,9 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uWaveUndulate, audioMetrics.waveUndulate);
     gl.uniform1f(activeLocs.uWaveFreq, audioMetrics.waveFreq);
     gl.uniform1f(activeLocs.uUndulPhase, audioMetrics.wavePhasePos);
+    gl.uniform1f(activeLocs.uAfterglow, audioMetrics.afterglow);
+    gl.uniform1f(activeLocs.uTonality, audioMetrics.tonality);
+    gl.uniform1f(activeLocs.uWindX, audioMetrics.windX);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
@@ -573,6 +583,10 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uWaveFreq, audioMetrics.waveFreq);
     gl.uniform1f(rLocs.uUndulPhase, audioMetrics.wavePhasePos);
     gl.uniform1f(rLocs.uJktWaveMode, state.jktWaveMode | 0);
+    gl.uniform1f(rLocs.uAfterglow, audioMetrics.afterglow);
+    gl.uniform1f(rLocs.uTonality, audioMetrics.tonality);
+    gl.uniform1f(rLocs.uWindX, audioMetrics.windX);
+    gl.uniform1f(rLocs.uBeatPulse, audioMetrics.beatPulse);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
