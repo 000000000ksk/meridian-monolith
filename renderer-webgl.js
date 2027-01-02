@@ -134,7 +134,10 @@ function extractPointLocs(prog) {
     uUndulPhase: gl.getUniformLocation(prog, 'uUndulPhase'),
     uAfterglow: gl.getUniformLocation(prog, 'uAfterglow'),
     uTonality: gl.getUniformLocation(prog, 'uTonality'),
-    uWindX: gl.getUniformLocation(prog, 'uWindX')
+    uWindX: gl.getUniformLocation(prog, 'uWindX'),
+    uChromaFlux: gl.getUniformLocation(prog, 'uChromaFlux'),
+    uHarmonicTension: gl.getUniformLocation(prog, 'uHarmonicTension'),
+    uPitchContour: gl.getUniformLocation(prog, 'uPitchContour')
   };
 }
 
@@ -258,7 +261,9 @@ function initWebGL() {
       uAfterglow: gl.getUniformLocation(reliefProg, 'uAfterglow'),
       uTonality: gl.getUniformLocation(reliefProg, 'uTonality'),
       uWindX: gl.getUniformLocation(reliefProg, 'uWindX'),
-      uBeatPulse: gl.getUniformLocation(reliefProg, 'uBeatPulse')
+      uBeatPulse: gl.getUniformLocation(reliefProg, 'uBeatPulse'),
+      uChromaFlux: gl.getUniformLocation(reliefProg, 'uChromaFlux'),
+      uHarmonicTension: gl.getUniformLocation(reliefProg, 'uHarmonicTension')
     };
   } else {
     reportGlErrorOnce();
@@ -507,6 +512,9 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uAfterglow, audioMetrics.afterglow);
     gl.uniform1f(activeLocs.uTonality, audioMetrics.tonality);
     gl.uniform1f(activeLocs.uWindX, audioMetrics.windX);
+    gl.uniform1f(activeLocs.uChromaFlux, audioMetrics.chromaFlux);
+    gl.uniform1f(activeLocs.uHarmonicTension, audioMetrics.harmonicTension);
+    gl.uniform1f(activeLocs.uPitchContour, audioMetrics.pitchContour);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
@@ -587,6 +595,8 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uTonality, audioMetrics.tonality);
     gl.uniform1f(rLocs.uWindX, audioMetrics.windX);
     gl.uniform1f(rLocs.uBeatPulse, audioMetrics.beatPulse);
+    gl.uniform1f(rLocs.uChromaFlux, audioMetrics.chromaFlux);
+    gl.uniform1f(rLocs.uHarmonicTension, audioMetrics.harmonicTension);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

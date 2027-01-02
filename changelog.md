@@ -1,5 +1,13 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.47 (`v3.47.0` / Android `versionCode = 51`)
+- **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/AudioVisualizerBridge.kt`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `ui-controller.js`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **12半音クロマ解析・音階＆和声エンジン（19-float ネイティブブリッジ＋Web Audio共通）**:
+  - **`uChromaFlux`（コード遷移・転調検出）**: 80Hz〜2.6kHzのFFTから12半音（C〜B）クロマベクトルを集計し、直前平均とのコサイン距離を算出。音量が一定の静かな区間でもコード進行が切り替わった瞬間を拾い、星屑輝度と黒曜石ミラー床・地平線の色ヴェールが滑らかに移ろう演出を実装（`TRUE` モードのジャケット原画は無改変）。
+  - **`uHarmonicTension`（和声の緊張度・解決感）**: クロマ内の短2度・トライトーン共鳴比率からテンションコードの張り詰め具合を推定し、星屑の微細な凝縮→解決解放と床グローの張り詰めを連動。
+  - **`uPitchContour`（メロディの上下コンター）**: `instPitch` と0.55秒追従ベースラインの差分からフレーズの駆け上がり／沈み込みを抽出し、星屑層の緩やかな上下浮遊へ連動（`STILL` モード時は完全静止）。
+- **検証結果**: JS結合構文検査・強化版シェーダー監査（二重宣言ゼロ・未使用ゼロ含む）・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.46 (`v3.46.0` / Android `versionCode = 50`)
 - **対象ファイル**: `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **4つの直交心理音響パラメータのシェーダー接続（Step 1）**:

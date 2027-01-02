@@ -76,6 +76,8 @@ const RELIEF_FRAG = `
     uniform float uTonality;
     uniform float uWindX;
     uniform float uBeatPulse;
+    uniform float uChromaFlux;
+    uniform float uHarmonicTension;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
@@ -450,15 +452,17 @@ const RELIEF_FRAG = `
       float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.2, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.95);
       float floorDist = max(0.0, baseY - p.y);
       float subFloorGlow = (p.y < baseY)
-        ? exp(-floorDist * 6.5) * (1.0 - smoothstep(0.0, 0.86, floorDist)) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08 + uAfterglow * 0.08) * (0.75 + 0.35 * uRolloff)
+        ? exp(-floorDist * mix(6.5, 5.2, uHarmonicTension)) * (1.0 - smoothstep(0.0, 0.86, floorDist)) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08 + uAfterglow * 0.08 + uChromaFlux * 0.10) * (0.75 + 0.35 * uRolloff)
         : 0.0;
-      float horizon = exp(-abs(p.y - baseY) * 115.0) * smoothstep(1.18, 0.12, abs(p.x)) * (0.10 + uBass * 0.10 + uKickFlare * 0.52 + uBeatPulse * 0.16 * (1.0 - uModeW.z) + drumSpot * 0.30) * (1.0 - uVacuumFreeze * 0.72)
+      float horizon = exp(-abs(p.y - baseY) * 115.0) * smoothstep(1.18, 0.12, abs(p.x)) * (0.10 + uBass * 0.10 + uKickFlare * 0.52 + uBeatPulse * 0.16 * (1.0 - uModeW.z) + uChromaFlux * 0.14 + drumSpot * 0.30) * (1.0 - uVacuumFreeze * 0.72)
         + subFloorGlow * (1.0 - uVacuumFreeze * 0.65);
       vec3 hCol = (uPreset < 0.5) ? vec3(0.95, 0.62, 0.28) : (uPreset < 1.5 ? vec3(0.45, 0.82, 0.90) : (uPreset < 2.5 ? vec3(0.88, 0.86, 0.82) : uAuraColor));
       vec3 spaceHue = mix((uPreset >= 2.5) ? uAuraColor : hCol, uCompColor, uCompMode);
       // Spectral Color Temperature Shift (warm bass <-> cool crystal treble)
       vec3 tempTint = mix(vec3(1.10, 0.95, 0.84), vec3(0.88, 0.98, 1.14), clamp(uColorTemp * 0.5 + 0.5, 0.0, 1.0));
       spaceHue *= tempTint;
+      // Phase 3.47: Graceful harmonic color-veil bloom on chord transitions (floor & horizon only; TRUE jacket untouched)
+      spaceHue = mix(spaceHue, spaceHue.gbr * 0.45 + spaceHue * 0.55, uChromaFlux * 0.38);
 
       // Phase 3.29 + 3.35: Soft-knee highlight protection & TRUE 1:1 no-blowout bypass
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);

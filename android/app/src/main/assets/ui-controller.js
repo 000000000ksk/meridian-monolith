@@ -574,7 +574,7 @@
         showToast('Linked · ' + sourceName);
       }
     },
-    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit, lowBass, crest, zcr, rolloff) {
+    setFft(bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit, lowBass, crest, zcr, rolloff, chromaFlux, harmonicTension) {
       const pkt = {
         t: performance.now(),
         bass: bass || 0,
@@ -593,7 +593,9 @@
         lowBass: typeof lowBass === 'number' ? lowBass : undefined,
         crest: typeof crest === 'number' ? crest : undefined,
         zcr: typeof zcr === 'number' ? zcr : undefined,
-        rolloff: typeof rolloff === 'number' ? rolloff : undefined
+        rolloff: typeof rolloff === 'number' ? rolloff : undefined,
+        chromaFlux: typeof chromaFlux === 'number' ? chromaFlux : undefined,
+        harmonicTension: typeof harmonicTension === 'number' ? harmonicTension : undefined
       };
       state.nativeFftOverride = pkt;
       nativeFftRing.push(pkt);

@@ -323,13 +323,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAudioVisualizer() {
         if (visualizerBridge == null) {
-            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit, lowBass, crest, zcr, rolloff ->
+            visualizerBridge = AudioVisualizerBridge { bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit, lowBass, crest, zcr, rolloff, chromaFlux, harmonicTension ->
                 if (!pageReady) return@AudioVisualizerBridge
                 // Drop stale frames if WebView JS thread is still busy -> zero multi-second queue buildup
                 if (!fftEvalInFlight.compareAndSet(false, true)) return@AudioVisualizerBridge
                 val js = "window.MERIDIAN_NATIVE_BRIDGE && window.MERIDIAN_NATIVE_BRIDGE.setFft(" +
-                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(
-                        bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit, lowBass, crest, zcr, rolloff
+                    "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f)".format(
+                        bass, mid, treble, onset, pitch, vocal, sustain, tonality, attackSlope, reverbTail, pluck, kickHit, snareHit, lowBass, crest, zcr, rolloff, chromaFlux, harmonicTension
                     )
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {

@@ -58,7 +58,10 @@
     trackMaxEnergy: 0.56, trackPeakKey: '', trackPeakSaved: 0.56,
     songRange: 0.35, waveUndulate: 0.0, waveFreq: 0.45,
     // Phase 3.45: Continuous CPU-integrated wave phase + log-compressed sparse event envelope
-    wavePhasePos: 0.0, waveSparseEnv: 0.0, waveEventCd: 0.0, waveEnergyAvg: 0.14
+    wavePhasePos: 0.0, waveSparseEnv: 0.0, waveEventCd: 0.0, waveEnergyAvg: 0.14,
+    // Phase 3.47: 12-Semitone Pitch & Harmony Engine (chord transition, harmonic tension, pitch contour)
+    chromaFlux: 0.0, harmonicTension: 0.0, pitchContour: 0.0, pitchBaseline: 0.50,
+    chromaAvg: new Float32Array(12), chromaInit: false
   };
 
   const SONG_PEAK_STORAGE_KEY = 'meridian_song_peaks';
@@ -280,6 +283,7 @@
 
     // Phase 3.16: Lower gentle-note floor so acoustic guitar & soft piano trigger instantaneously
     let rawPluck = 0.0, rawKickHit = 0.0, rawSnareHit = 0.0, rawLowBass = -1, rawCrest = -1, rawZcr = -1, rawRolloff = -1;
+    let rawChromaFlux = -1, rawHarmonicTension = -1;
     const dynExp = 1.64 - state.sen * 0.30;
     const dynBoost = 0.88 + state.sen * 0.44;
     const shapeBand = (v) => {
@@ -315,6 +319,8 @@
       if (typeof nf.crest === 'number') rawCrest = Math.max(0.0, Math.min(1.0, nf.crest));
       if (typeof nf.zcr === 'number') rawZcr = Math.max(0.0, Math.min(1.0, nf.zcr));
       if (typeof nf.rolloff === 'number') rawRolloff = Math.max(0.0, Math.min(1.0, nf.rolloff));
+      if (typeof nf.chromaFlux === 'number') rawChromaFlux = Math.max(0.0, Math.min(1.0, nf.chromaFlux));
+      if (typeof nf.harmonicTension === 'number') rawHarmonicTension = Math.max(0.0, Math.min(1.0, nf.harmonicTension));
       rawPitch = typeof nf.pitch === 'number'
         ? Math.max(0.0, Math.min(1.0, nf.pitch))
         : Math.max(0.0, Math.min(1.0, (nMid * 0.50 + nTreble * 1.0) / Math.max(0.01, nBass + nMid + nTreble)));
@@ -334,6 +340,43 @@
       const rawBass = avgBand(fftBuf, binHz, maxBin, 20, 160);
       const rawMid = avgBand(fftBuf, binHz, maxBin, 160, 2200);
       const rawTreble = avgBand(fftBuf, binHz, maxBin, 2200, 12000);
+      // Phase 3.47: Web Audio 12-semitone chromaFlux & harmonicTension
+      const chromaW = new Float32Array(12);
+      const cStart = Math.max(1, Math.floor(80 / binHz));
+      const cEnd = Math.min(maxBin, Math.ceil(2600 / binHz));
+      for (let i = cStart; i <= cEnd; i++) {
+        const hz = i * binHz;
+        const m = fftBuf[i] / 255.0;
+        const semi = Math.floor(12.0 * (Math.log(hz / 440.0) / 0.69314718056) + 69.5);
+        const pc = ((semi % 12) + 12) % 12;
+        chromaW[pc] += m * m;
+      }
+      let cwSq = 0.0;
+      for (let k = 0; k < 12; k++) cwSq += chromaW[k] * chromaW[k];
+      if (cwSq > 1e-6) {
+        const invN = 1.0 / Math.sqrt(cwSq);
+        for (let k = 0; k < 12; k++) chromaW[k] *= invN;
+        if (!audioMetrics.chromaInit) {
+          audioMetrics.chromaAvg.set(chromaW);
+          audioMetrics.chromaInit = true;
+          rawChromaFlux = 0.0;
+        } else {
+          let dot = 0.0, avgSq = 0.0;
+          for (let k = 0; k < 12; k++) {
+            dot += chromaW[k] * audioMetrics.chromaAvg[k];
+            avgSq += audioMetrics.chromaAvg[k] * audioMetrics.chromaAvg[k];
+          }
+          const cosSim = avgSq > 1e-6 ? Math.max(0.0, Math.min(1.0, dot / Math.sqrt(avgSq))) : 1.0;
+          rawChromaFlux = Math.max(0.0, Math.min(1.0, (1.0 - cosSim) * 2.2));
+          const cAlpha = Math.min(1.0, dt * 1.4);
+          for (let k = 0; k < 12; k++) audioMetrics.chromaAvg[k] += (chromaW[k] - audioMetrics.chromaAvg[k]) * cAlpha;
+        }
+        let tRaw = 0.0;
+        for (let k = 0; k < 12; k++) {
+          tRaw += chromaW[k] * chromaW[(k + 1) % 12] * 1.35 + chromaW[k] * chromaW[(k + 6) % 12] * 0.95;
+        }
+        rawHarmonicTension = Math.max(0.0, Math.min(1.0, tRaw * 2.2));
+      }
       const rawVocal = avgBand(fftBuf, binHz, maxBin, 350, 2800);
       audioMetrics.peakBass = Math.max(rawBass, audioMetrics.peakBass * 0.9965, 0.24);
       audioMetrics.peakMid = Math.max(rawMid, audioMetrics.peakMid * 0.9965, 0.22);
@@ -956,6 +999,19 @@
     audioMetrics.waveFreq += (freqTarget - audioMetrics.waveFreq) * Math.min(1.0, dt * 0.85);
     const waveSpeed = 1.65 + audioMetrics.waveFreq * 1.55 + audioMetrics.waveSparseEnv * 0.75;
     audioMetrics.wavePhasePos = (audioMetrics.wavePhasePos + dt * waveSpeed) % 628.3185;
+
+    // Phase 3.47: 12-Semitone Chord Flux, Harmonic Tension & Melody Pitch Contour
+    const cfTarget = hasSignal ? (rawChromaFlux >= 0 ? rawChromaFlux : Math.min(1.0, Math.abs(audioMetrics.pitchVel) * 0.65)) : 0.0;
+    audioMetrics.chromaFlux += (cfTarget - audioMetrics.chromaFlux) * Math.min(1.0, dt * (cfTarget > audioMetrics.chromaFlux ? 5.0 : 1.35));
+    const htTarget = hasSignal ? (rawHarmonicTension >= 0 ? rawHarmonicTension : Math.max(0.0, Math.min(1.0, (1.0 - audioMetrics.tonality) * 0.75))) : 0.0;
+    audioMetrics.harmonicTension += (htTarget - audioMetrics.harmonicTension) * Math.min(1.0, dt * (htTarget > audioMetrics.harmonicTension ? 2.2 : 1.6));
+    if (hasSignal) {
+      audioMetrics.pitchBaseline += (audioMetrics.instPitch - audioMetrics.pitchBaseline) * Math.min(1.0, dt * 1.8);
+      const contourTgt = Math.max(-1.0, Math.min(1.0, (audioMetrics.instPitch - audioMetrics.pitchBaseline) * 4.5)) * (mode === 2 ? 0.0 : 1.0);
+      audioMetrics.pitchContour += (contourTgt - audioMetrics.pitchContour) * Math.min(1.0, dt * 3.2);
+    } else {
+      audioMetrics.pitchContour *= Math.exp(-dt * 2.2);
+    }
 
     const vacTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.breakFreeze * 1.05 + Math.max(0.0, 0.24 - energy) * 3.2))

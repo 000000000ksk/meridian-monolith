@@ -27,7 +27,9 @@ class AudioVisualizerBridge(
         lowBass: Float,
         crest: Float,
         zcr: Float,
-        rolloff: Float
+        rolloff: Float,
+        chromaFlux: Float,
+        harmonicTension: Float
     ) -> Unit
 ) {
     private var visualizer: Visualizer? = null
@@ -40,6 +42,8 @@ class AudioVisualizerBridge(
     private var snareFluxAvg = 0.025f
     private var prevVocal = 0.0f
     private var sustainEnv = 0.0f
+    private val chromaAvg = DoubleArray(12)
+    private var chromaInit = false
     private var prevEnergy = 0.0f
     private var reverbEnv = 0.0f
     private var prevMags = FloatArray(256)
@@ -274,10 +278,50 @@ class AudioVisualizerBridge(
             rolloff = ((ln(rollHz) - ln(200.0)) / (ln(7600.0) - ln(200.0))).toFloat().coerceIn(0f, 1f)
         }
 
+        // Phase 3.47: 12-Semitone Chroma Vector -> Chord Transition (chromaFlux) & Harmonic Tension
+        val chroma = DoubleArray(12)
+        for (i in 1..pEnd) {
+            val hz = i * binHz
+            if (hz < 80.0 || hz > 2600.0) continue
+            val re = fft[i * 2].toDouble()
+            val im = fft[i * 2 + 1].toDouble()
+            val mag = hypot(re, im) / 128.0
+            val semi = kotlin.math.floor(12.0 * (ln(hz / 440.0) / 0.69314718056) + 69.5).toInt()
+            val pc = ((semi % 12) + 12) % 12
+            chroma[pc] += mag * mag
+        }
+        var cNormSq = 0.0
+        for (k in 0..11) cNormSq += chroma[k] * chroma[k]
+        var chromaFlux = 0.0f
+        var harmonicTension = 0.0f
+        if (cNormSq > 1e-7) {
+            val invN = 1.0 / kotlin.math.sqrt(cNormSq)
+            for (k in 0..11) chroma[k] *= invN
+            if (!chromaInit) {
+                for (k in 0..11) chromaAvg[k] = chroma[k]
+                chromaInit = true
+            } else {
+                var dot = 0.0
+                var avgSq = 0.0
+                for (k in 0..11) {
+                    dot += chroma[k] * chromaAvg[k]
+                    avgSq += chromaAvg[k] * chromaAvg[k]
+                }
+                val cosSim = if (avgSq > 1e-7) (dot / kotlin.math.sqrt(avgSq)).coerceIn(0.0, 1.0) else 1.0
+                chromaFlux = ((1.0 - cosSim) * 2.2).toFloat().coerceIn(0f, 1f)
+                for (k in 0..11) chromaAvg[k] = chromaAvg[k] * 0.88 + chroma[k] * 0.12
+            }
+            var tensRaw = 0.0
+            for (k in 0..11) {
+                tensRaw += chroma[k] * chroma[(k + 1) % 12] * 1.35 + chroma[k] * chroma[(k + 6) % 12] * 0.95
+            }
+            harmonicTension = (tensRaw * 2.2).toFloat().coerceIn(0f, 1f)
+        }
+
         val pluckNow = max(wavePluck, min(1.0f, attackSlope * 0.85f + snareHit * 0.65f))
         wavePluck *= 0.68f
 
-        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv, pluckNow, kickHit, snareHit, nLowBass, waveCrest, waveZcr, rolloff)
+        onBands(nBass, nMid, nTreble, onset, pitch, nVocal, sustainEnv, tonality, attackSlope, reverbEnv, pluckNow, kickHit, snareHit, nLowBass, waveCrest, waveZcr, rolloff, chromaFlux, harmonicTension)
     }
 
     fun stop() {
