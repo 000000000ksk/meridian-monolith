@@ -277,6 +277,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         MediaBridgeBus.onTrackUpdate = null
         visualizerBridge?.stop()
         ioExecutor.shutdownNow()

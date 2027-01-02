@@ -454,6 +454,7 @@
         savePrefsToIDB();
         loadBlobIntoSpecimen(loaded.blob, loaded.meta.name || item.name, {
           onLoaded: (img) => {
+            persistSpecimenToNative(loaded.blob, loaded.meta.name || item.name, img);
             const w = img.naturalWidth || item.width || 0;
             const h = img.naturalHeight || item.height || 0;
             state.currentImageDims = (w && h) ? (w + '×' + h) : 'ORIGINAL';

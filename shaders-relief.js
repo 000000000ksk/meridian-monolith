@@ -28,7 +28,6 @@ const RELIEF_FRAG = `
     uniform float uLum;
     uniform float uPreset;
     uniform float uMotion;
-    uniform float uShock;
     uniform float uDyn;
     uniform float uClimax;
     uniform vec3 uAuraColor;
@@ -40,22 +39,17 @@ const RELIEF_FRAG = `
     uniform float uStageLight;
     uniform float uTreble;
     uniform float uSilk;
-    uniform float uAttackSlope;
     uniform float uPluck;
     uniform float uKick;
     uniform float uSnare;
     uniform float uBeatClock;
-    uniform float uWavePhase;
     uniform float uWaveAmp;
     uniform float uOrbitPhase;
-    uniform float uOrbitMode;
     uniform float uHeatHaze;
     uniform float uInhale;
-    uniform float uGravity;
     uniform float uKickFlare;
     uniform float uVacuumFreeze;
     uniform float uColorTemp;
-    uniform float uAfterglow;
     uniform float uCompMode;
     uniform vec3 uCompColor;
     uniform vec3 uModeW;
@@ -65,7 +59,6 @@ const RELIEF_FRAG = `
     uniform vec4 uGenreW;
     uniform float uHammer;
     uniform float uInstPitch;
-    uniform float uPitchVel;
     uniform float uOstinato;
     uniform float uTrueColor;
     uniform float uSharpQuality;
@@ -74,9 +67,6 @@ const RELIEF_FRAG = `
     uniform float uLowBass;
     uniform float uZcr;
     uniform float uRolloff;
-    uniform float uCosmosFrom;
-    uniform float uCosmosTo;
-    uniform float uCosmosMix;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 

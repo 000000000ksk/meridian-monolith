@@ -79,57 +79,35 @@ function extractPointLocs(prog) {
     uRot: gl.getUniformLocation(prog, 'uRot'),
     uZoom: gl.getUniformLocation(prog, 'uZoom'),
     uBass: gl.getUniformLocation(prog, 'uBass'),
-    uMid: gl.getUniformLocation(prog, 'uMid'),
-    uTreble: gl.getUniformLocation(prog, 'uTreble'),
     uOnset: gl.getUniformLocation(prog, 'uOnset'),
     uLum: gl.getUniformLocation(prog, 'uLum'),
     uDen: gl.getUniformLocation(prog, 'uDen'),
     uPreset: gl.getUniformLocation(prog, 'uPreset'),
     uDensityComp: gl.getUniformLocation(prog, 'uDensityComp'),
-    uMotion: gl.getUniformLocation(prog, 'uMotion'),
-    uShock: gl.getUniformLocation(prog, 'uShock'),
-    uFlowTime: gl.getUniformLocation(prog, 'uFlowTime'),
-    uDyn: gl.getUniformLocation(prog, 'uDyn'),
-    uBeat: gl.getUniformLocation(prog, 'uBeat'),
-    uBar: gl.getUniformLocation(prog, 'uBar'),
     uPitch: gl.getUniformLocation(prog, 'uPitch'),
     uVocal: gl.getUniformLocation(prog, 'uVocal'),
     uSustain: gl.getUniformLocation(prog, 'uSustain'),
-    uDrumPan: gl.getUniformLocation(prog, 'uDrumPan'),
     uDrumHit: gl.getUniformLocation(prog, 'uDrumHit'),
     uVocalPan: gl.getUniformLocation(prog, 'uVocalPan'),
-    uHighPan: gl.getUniformLocation(prog, 'uHighPan'),
-    uHighSpark: gl.getUniformLocation(prog, 'uHighSpark'),
-    uWindX: gl.getUniformLocation(prog, 'uWindX'),
-    uLaminar: gl.getUniformLocation(prog, 'uLaminar'),
     uTurbulence: gl.getUniformLocation(prog, 'uTurbulence'),
-    uQuietGate: gl.getUniformLocation(prog, 'uQuietGate'),
     uClimax: gl.getUniformLocation(prog, 'uClimax'),
     uExpand: gl.getUniformLocation(prog, 'uExpand'),
-    uBreakFreeze: gl.getUniformLocation(prog, 'uBreakFreeze'),
     uStageLight: gl.getUniformLocation(prog, 'uStageLight'),
     uSilk: gl.getUniformLocation(prog, 'uSilk'),
     uReverbTail: gl.getUniformLocation(prog, 'uReverbTail'),
     uAttackSlope: gl.getUniformLocation(prog, 'uAttackSlope'),
     uPluck: gl.getUniformLocation(prog, 'uPluck'),
-    uKick: gl.getUniformLocation(prog, 'uKick'),
     uSnare: gl.getUniformLocation(prog, 'uSnare'),
-    uBeatClock: gl.getUniformLocation(prog, 'uBeatClock'),
     uWavePhase: gl.getUniformLocation(prog, 'uWavePhase'),
     uWaveAmp: gl.getUniformLocation(prog, 'uWaveAmp'),
     uOrbitPhase: gl.getUniformLocation(prog, 'uOrbitPhase'),
-    uOrbitMode: gl.getUniformLocation(prog, 'uOrbitMode'),
     uOrbitTilt: gl.getUniformLocation(prog, 'uOrbitTilt'),
-    uOrbitDir: gl.getUniformLocation(prog, 'uOrbitDir'),
-    uAirVis: gl.getUniformLocation(prog, 'uAirVis'),
     uInhale: gl.getUniformLocation(prog, 'uInhale'),
     uGravity: gl.getUniformLocation(prog, 'uGravity'),
-    uShimmer: gl.getUniformLocation(prog, 'uShimmer'),
     uKickFlare: gl.getUniformLocation(prog, 'uKickFlare'),
     uVacuumFreeze: gl.getUniformLocation(prog, 'uVacuumFreeze'),
     uDollyFov: gl.getUniformLocation(prog, 'uDollyFov'),
     uColorTemp: gl.getUniformLocation(prog, 'uColorTemp'),
-    uAfterglow: gl.getUniformLocation(prog, 'uAfterglow'),
     uCompMode: gl.getUniformLocation(prog, 'uCompMode'),
     uCompColor: gl.getUniformLocation(prog, 'uCompColor'),
     uPassMode: gl.getUniformLocation(prog, 'uPassMode'),
@@ -139,7 +117,6 @@ function extractPointLocs(prog) {
     uQuietGlide: gl.getUniformLocation(prog, 'uQuietGlide'),
     uBarAccent: gl.getUniformLocation(prog, 'uBarAccent'),
     uTimbre: gl.getUniformLocation(prog, 'uTimbre'),
-    uGenreW: gl.getUniformLocation(prog, 'uGenreW'),
     uHammer: gl.getUniformLocation(prog, 'uHammer'),
     uInstPitch: gl.getUniformLocation(prog, 'uInstPitch'),
     uPitchVel: gl.getUniformLocation(prog, 'uPitchVel'),
@@ -230,7 +207,6 @@ function initWebGL() {
       uBgTol: gl.getUniformLocation(reliefProg, 'uBgTol'),
       uCutBg: gl.getUniformLocation(reliefProg, 'uCutBg'),
       uMotion: gl.getUniformLocation(reliefProg, 'uMotion'),
-      uShock: gl.getUniformLocation(reliefProg, 'uShock'),
       uDyn: gl.getUniformLocation(reliefProg, 'uDyn'),
       uClimax: gl.getUniformLocation(reliefProg, 'uClimax'),
       uAuraColor: gl.getUniformLocation(reliefProg, 'uAuraColor'),
@@ -242,29 +218,23 @@ function initWebGL() {
       uStageLight: gl.getUniformLocation(reliefProg, 'uStageLight'),
       uTreble: gl.getUniformLocation(reliefProg, 'uTreble'),
       uSilk: gl.getUniformLocation(reliefProg, 'uSilk'),
-      uAttackSlope: gl.getUniformLocation(reliefProg, 'uAttackSlope'),
       uPluck: gl.getUniformLocation(reliefProg, 'uPluck'),
       uKick: gl.getUniformLocation(reliefProg, 'uKick'),
       uSnare: gl.getUniformLocation(reliefProg, 'uSnare'),
       uBeatClock: gl.getUniformLocation(reliefProg, 'uBeatClock'),
-      uWavePhase: gl.getUniformLocation(reliefProg, 'uWavePhase'),
       uWaveAmp: gl.getUniformLocation(reliefProg, 'uWaveAmp'),
       uOrbitPhase: gl.getUniformLocation(reliefProg, 'uOrbitPhase'),
-      uOrbitMode: gl.getUniformLocation(reliefProg, 'uOrbitMode'),
       uHeatHaze: gl.getUniformLocation(reliefProg, 'uHeatHaze'),
       uInhale: gl.getUniformLocation(reliefProg, 'uInhale'),
-      uGravity: gl.getUniformLocation(reliefProg, 'uGravity'),
       uKickFlare: gl.getUniformLocation(reliefProg, 'uKickFlare'),
       uVacuumFreeze: gl.getUniformLocation(reliefProg, 'uVacuumFreeze'),
       uColorTemp: gl.getUniformLocation(reliefProg, 'uColorTemp'),
-      uAfterglow: gl.getUniformLocation(reliefProg, 'uAfterglow'),
       uCompMode: gl.getUniformLocation(reliefProg, 'uCompMode'),
       uCompColor: gl.getUniformLocation(reliefProg, 'uCompColor'),
       uModeW: gl.getUniformLocation(reliefProg, 'uModeW'),
       uGenreW: gl.getUniformLocation(reliefProg, 'uGenreW'),
       uHammer: gl.getUniformLocation(reliefProg, 'uHammer'),
       uInstPitch: gl.getUniformLocation(reliefProg, 'uInstPitch'),
-      uPitchVel: gl.getUniformLocation(reliefProg, 'uPitchVel'),
       uOstinato: gl.getUniformLocation(reliefProg, 'uOstinato'),
       uTrueColor: gl.getUniformLocation(reliefProg, 'uTrueColor'),
       uSharpQuality: gl.getUniformLocation(reliefProg, 'uSharpQuality'),
@@ -466,57 +436,35 @@ function renderFrame(now) {
     gl.uniform2f(activeLocs.uRot, state.rotX, state.rotY);
     gl.uniform1f(activeLocs.uZoom, dynZoom);
     gl.uniform1f(activeLocs.uBass, audioMetrics.bass);
-    gl.uniform1f(activeLocs.uMid, audioMetrics.mid);
-    gl.uniform1f(activeLocs.uTreble, audioMetrics.treble);
     gl.uniform1f(activeLocs.uOnset, audioMetrics.onset);
     gl.uniform1f(activeLocs.uLum, state.lum);
     gl.uniform1f(activeLocs.uDen, state.den);
     gl.uniform1f(activeLocs.uPreset, state.preset);
     gl.uniform1f(activeLocs.uDensityComp, densityComp);
-    gl.uniform1f(activeLocs.uMotion, state.motionMode);
-    gl.uniform1f(activeLocs.uShock, audioMetrics.shock);
-    gl.uniform1f(activeLocs.uFlowTime, audioMetrics.flowTime);
-    gl.uniform1f(activeLocs.uDyn, audioMetrics.relPeak);
-    gl.uniform1f(activeLocs.uBeat, audioMetrics.beatPulse);
-    gl.uniform1f(activeLocs.uBar, audioMetrics.barAccent);
     gl.uniform1f(activeLocs.uPitch, audioMetrics.pitch);
     gl.uniform1f(activeLocs.uVocal, audioMetrics.vocal);
     gl.uniform1f(activeLocs.uSustain, audioMetrics.sustain);
-    gl.uniform1f(activeLocs.uDrumPan, audioMetrics.drumPan);
     gl.uniform1f(activeLocs.uDrumHit, audioMetrics.drumHit);
     gl.uniform1f(activeLocs.uVocalPan, audioMetrics.vocalPan);
-    gl.uniform1f(activeLocs.uHighPan, audioMetrics.highPan);
-    gl.uniform1f(activeLocs.uHighSpark, audioMetrics.highSpark);
-    gl.uniform1f(activeLocs.uWindX, audioMetrics.windX);
-    gl.uniform1f(activeLocs.uLaminar, audioMetrics.laminar);
     gl.uniform1f(activeLocs.uTurbulence, audioMetrics.turbulence);
-    gl.uniform1f(activeLocs.uQuietGate, audioMetrics.quietGate);
     gl.uniform1f(activeLocs.uClimax, audioMetrics.climax);
     gl.uniform1f(activeLocs.uExpand, audioMetrics.expand);
-    gl.uniform1f(activeLocs.uBreakFreeze, audioMetrics.breakFreeze);
     gl.uniform1f(activeLocs.uStageLight, audioMetrics.stageLight);
     gl.uniform1f(activeLocs.uSilk, audioMetrics.silk);
     gl.uniform1f(activeLocs.uReverbTail, audioMetrics.reverbTail);
     gl.uniform1f(activeLocs.uAttackSlope, audioMetrics.attackSlope);
     gl.uniform1f(activeLocs.uPluck, audioMetrics.pluck);
-    gl.uniform1f(activeLocs.uKick, audioMetrics.kickPulse);
     gl.uniform1f(activeLocs.uSnare, audioMetrics.snarePulse);
-    gl.uniform1f(activeLocs.uBeatClock, audioMetrics.beatClock);
     gl.uniform1f(activeLocs.uWavePhase, audioMetrics.wavePhase);
     gl.uniform1f(activeLocs.uWaveAmp, audioMetrics.waveAmp);
     gl.uniform1f(activeLocs.uOrbitPhase, audioMetrics.orbitPhase);
-    gl.uniform1f(activeLocs.uOrbitMode, audioMetrics.orbitMode);
     gl.uniform1f(activeLocs.uOrbitTilt, audioMetrics.orbitTilt);
-    gl.uniform1f(activeLocs.uOrbitDir, audioMetrics.orbitDir);
-    gl.uniform1f(activeLocs.uAirVis, audioMetrics.airViscosity);
     gl.uniform1f(activeLocs.uInhale, audioMetrics.inhale);
     gl.uniform1f(activeLocs.uGravity, audioMetrics.gravity);
-    gl.uniform1f(activeLocs.uShimmer, audioMetrics.shimmer);
     gl.uniform1f(activeLocs.uKickFlare, audioMetrics.kickFlare);
     gl.uniform1f(activeLocs.uVacuumFreeze, audioMetrics.vacuumFreeze);
     gl.uniform1f(activeLocs.uDollyFov, audioMetrics.dollyFov);
     gl.uniform1f(activeLocs.uColorTemp, audioMetrics.colorTemp);
-    gl.uniform1f(activeLocs.uAfterglow, audioMetrics.afterglow);
     gl.uniform1f(activeLocs.uCompMode, state.compMode ? 1.0 : 0.0);
     gl.uniform3f(activeLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
     gl.uniform3f(activeLocs.uModeW, state.modeWeights[0], state.modeWeights[1], state.modeWeights[2]);
@@ -525,7 +473,6 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uQuietGlide, audioMetrics.quietGlide);
     gl.uniform1f(activeLocs.uBarAccent, audioMetrics.barAccent);
     gl.uniform4f(activeLocs.uTimbre, audioMetrics.timbrePiano, audioMetrics.timbreStrings, audioMetrics.timbreGuitar, audioMetrics.timbreDrums);
-    gl.uniform4f(activeLocs.uGenreW, audioMetrics.genreWeights[0], audioMetrics.genreWeights[1], audioMetrics.genreWeights[2], audioMetrics.genreWeights[3]);
     gl.uniform1f(activeLocs.uHammer, audioMetrics.hammer);
     gl.uniform1f(activeLocs.uInstPitch, audioMetrics.instPitch);
     gl.uniform1f(activeLocs.uPitchVel, audioMetrics.pitchVel);
@@ -572,7 +519,6 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uBgTol, state.bgTol);
     gl.uniform1f(rLocs.uCutBg, (state.bgCut && state.hasUniformBg) ? 1.0 : 0.0);
     gl.uniform1f(rLocs.uMotion, state.motionMode);
-    gl.uniform1f(rLocs.uShock, audioMetrics.shock);
     gl.uniform1f(rLocs.uDyn, audioMetrics.relPeak);
     gl.uniform1f(rLocs.uClimax, audioMetrics.climax);
     gl.uniform3f(rLocs.uAuraColor, state.auraColor[0], state.auraColor[1], state.auraColor[2]);
@@ -584,29 +530,23 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uStageLight, audioMetrics.stageLight);
     gl.uniform1f(rLocs.uTreble, audioMetrics.treble);
     gl.uniform1f(rLocs.uSilk, audioMetrics.silk);
-    gl.uniform1f(rLocs.uAttackSlope, audioMetrics.attackSlope);
     gl.uniform1f(rLocs.uPluck, audioMetrics.pluck);
     gl.uniform1f(rLocs.uKick, audioMetrics.kickPulse);
     gl.uniform1f(rLocs.uSnare, audioMetrics.snarePulse);
     gl.uniform1f(rLocs.uBeatClock, audioMetrics.beatClock);
-    gl.uniform1f(rLocs.uWavePhase, audioMetrics.wavePhase);
     gl.uniform1f(rLocs.uWaveAmp, audioMetrics.waveAmp);
     gl.uniform1f(rLocs.uOrbitPhase, audioMetrics.orbitPhase);
-    gl.uniform1f(rLocs.uOrbitMode, audioMetrics.orbitMode);
     gl.uniform1f(rLocs.uHeatHaze, audioMetrics.heatHaze);
     gl.uniform1f(rLocs.uInhale, audioMetrics.inhale);
-    gl.uniform1f(rLocs.uGravity, audioMetrics.gravity);
     gl.uniform1f(rLocs.uKickFlare, audioMetrics.kickFlare);
     gl.uniform1f(rLocs.uVacuumFreeze, audioMetrics.vacuumFreeze);
     gl.uniform1f(rLocs.uColorTemp, audioMetrics.colorTemp);
-    gl.uniform1f(rLocs.uAfterglow, audioMetrics.afterglow);
     gl.uniform1f(rLocs.uCompMode, state.compMode ? 1.0 : 0.0);
     gl.uniform3f(rLocs.uCompColor, compRgb[0], compRgb[1], compRgb[2]);
     gl.uniform3f(rLocs.uModeW, state.modeWeights[0], state.modeWeights[1], state.modeWeights[2]);
     gl.uniform4f(rLocs.uGenreW, audioMetrics.genreWeights[0], audioMetrics.genreWeights[1], audioMetrics.genreWeights[2], audioMetrics.genreWeights[3]);
     gl.uniform1f(rLocs.uHammer, audioMetrics.hammer);
     gl.uniform1f(rLocs.uInstPitch, audioMetrics.instPitch);
-    gl.uniform1f(rLocs.uPitchVel, audioMetrics.pitchVel);
     gl.uniform1f(rLocs.uOstinato, audioMetrics.ostinato);
     gl.uniform1f(rLocs.uTrueColor, state.trueColor ? 1.0 : 0.0);
     gl.uniform1f(rLocs.uSharpQuality, qpDraw.sharpLevel);

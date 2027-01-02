@@ -1,5 +1,13 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.43 (`v3.43.0` / Android `versionCode = 45`) — 2027-01-02
+- **対象ファイル**: `ui-controller.js`, `state-and-storage.js`, `shaders-relief.js`, `shaders-cosmos.js`, `renderer-webgl.js`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **総点検バグ修正＆クリーンアップ**:
+  - `ui-controller.js`: VAULT から過去標本を呼び出した際にも `persistSpecimenToNative` を実行し、Android 内部ストレージ（`filesDir`）側と確実に同期するよう修正。
+  - `MainActivity.kt`: `onDestroy()` に `mainHandler.removeCallbacksAndMessages(null)` を追加し、遅延ポーリング等のコールバック残存を解消。
+  - `state-and-storage.js`: ネイティブ保存時のデータ上限を `1.4MB` / `1600px` 基準（超過時は JPEG 96 自動切替）へ最適化し、起動時の復元速度と IPC 安定性を向上。
+  - `shaders-relief.js` / `shaders-cosmos.js` / `renderer-webgl.js`: 全6モチーフとジャケットシェーダーで未使用だったレガシー uniform 宣言と毎フレームの無駄なバインド呼び出しを一掃。
+
 ## Phase 3.42 (`v3.42.0` / Android `versionCode = 44`) — 2027-01-02
 - **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/AudioVisualizerBridge.kt`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **低音ライブエフェクトの復活＆高音圧サビ対応**:

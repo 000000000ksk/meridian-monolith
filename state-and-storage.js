@@ -235,14 +235,14 @@
       const iw = img.naturalWidth || img.width || 0;
       const ih = img.naturalHeight || img.height || 0;
       if (!iw || !ih) return '';
-      const cap = maxDim || 1800;
+      const cap = maxDim || 1600;
       const s = Math.min(1, cap / Math.max(iw, ih));
       const c = document.createElement('canvas');
       c.width = Math.max(16, Math.round(iw * s));
       c.height = Math.max(16, Math.round(ih * s));
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       const png = c.toDataURL('image/png');
-      return (png.length <= 3200000) ? png : c.toDataURL('image/jpeg', 0.96);
+      return (png.length <= 1900000) ? png : c.toDataURL('image/jpeg', 0.96);
     } catch (_) {
       return '';
     }
@@ -256,16 +256,16 @@
         try { window.MeridianAndroid.saveLocalSpecimen(du, safeName); } catch (_) {}
       }
     };
-    if (blobOrFile && blobOrFile.size > 0 && blobOrFile.size <= 2400000) {
+    if (blobOrFile && blobOrFile.size > 0 && blobOrFile.size <= 1400000) {
       try {
         const reader = new FileReader();
         reader.onload = () => sendDataUrl(String(reader.result || ''));
-        reader.onerror = () => { if (img) sendDataUrl(encodeImageToDataUrlFallback(img, 1800)); };
+        reader.onerror = () => { if (img) sendDataUrl(encodeImageToDataUrlFallback(img, 1600)); };
         reader.readAsDataURL(blobOrFile);
         return;
       } catch (_) {}
     }
-    if (img) sendDataUrl(encodeImageToDataUrlFallback(img, 1800));
+    if (img) sendDataUrl(encodeImageToDataUrlFallback(img, 1600));
   }
 
   async function loadSpecimenFromNative() {
