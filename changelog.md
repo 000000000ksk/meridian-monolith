@@ -1,5 +1,12 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.45.2 (`v3.45.2` / Android `versionCode = 49`)
+- **対象ファイル**: `shaders-relief.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **黒曜石ミラー反射の完全ゼロ到達グラデーション溶け込み**:
+  - 反射の描画レンジを `0.62 → 0.88`（早期 `discard` も `baseY - 0.94`）へ延長し、指数減衰に2乗スムーズステップ `pow(1.0 - smoothstep(0.0, 0.86, dist), 2.0)` を乗算することで、下端で明るさが厳密に `0.000` に到達し途中の横見切れ線を解消。
+  - 奥（下）へ行くほど左右角もわずかに中心寄りへ柔らかくフェードする `reflEdgeFade` と、`subFloorGlow` 側のゼロ収束フェードを追加し、純黒OLEDへ自然に溶け合う仕上がりに調整。
+- **検証結果**: JS結合構文検査・強化版シェーダー監査（二重宣言ゼロ含む）・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.45.1 (`v3.45.1` / Android `versionCode = 48`)
 - **対象ファイル**: `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **天体シェーダー二重Uniform宣言バグの修正**:

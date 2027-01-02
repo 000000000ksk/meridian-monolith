@@ -395,7 +395,7 @@ const RELIEF_FRAG = `
       float baseY = -spanY + 0.08;
 
       // Phase 3.38: Bounding-box early discard for wide/tablet landscape margins (zero visual change, 30-50% fillrate savings)
-      if (abs(p.x) > max(spanX + 0.36, 1.24) || p.y > spanY + 0.38 || p.y < baseY - 0.68) discard;
+      if (abs(p.x) > max(spanX + 0.36, 1.24) || p.y > spanY + 0.38 || p.y < baseY - 0.94) discard;
 
       // Phase 3.19: Low-frequency acoustic heat-haze refraction around specimen perimeter (keeps core crisp)
       vec2 sp = p - vec2(0.0, 0.08) + specimenPan;
@@ -422,7 +422,7 @@ const RELIEF_FRAG = `
       vec4 mainCol = evalSpecimen(sp + hazeDisp + smoothWaveDisp + liveTremorDisp, tiltShift, 0.0);
 
       vec4 reflCol = vec4(0.0);
-      if (p.y < baseY && p.y > baseY - 0.62) {
+      if (p.y < baseY && p.y > baseY - 0.88) {
         float dist = baseY - p.y;
         float drumDist = abs(p.x - uDrumPan * 0.72);
         float drumRipple = sin(dist * 68.0 - uTime * 3.8 + drumDist * 10.0) * exp(-drumDist * 2.2) * uDrumHit * 0.0055;
@@ -435,14 +435,18 @@ const RELIEF_FRAG = `
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);
-        reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * exp(-dist * 4.4);
+        // Phase 3.45.2: Strict zero-reaching vertical melt + gentle depth-corner feathering into OLED void
+        float depthFrac = clamp(dist / 0.86, 0.0, 1.0);
+        float reflFadeV = exp(-dist * 3.8) * pow(1.0 - smoothstep(0.0, 0.86, dist), 2.0);
+        float reflEdgeFade = 1.0 - smoothstep(spanX * mix(1.06, 0.72, depthFrac), spanX * mix(1.16, 1.02, depthFrac), abs(p.x + floorParallaxX));
+        reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * (reflFadeV * reflEdgeFade);
       }
 
       // Obsidian horizon sheen + Restored Live Sub-Bass Mirror Floor Pulse (active in both Styled & TRUE modes)
       float drumSpot = exp(-pow((p.x - uDrumPan * 0.75) * 2.2, 2.0)) * (uDrumHit * uClimax + uKickFlare * 0.95);
       float floorDist = max(0.0, baseY - p.y);
       float subFloorGlow = (p.y < baseY)
-        ? exp(-floorDist * 6.5) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08) * (0.75 + 0.35 * uRolloff)
+        ? exp(-floorDist * 6.5) * (1.0 - smoothstep(0.0, 0.86, floorDist)) * smoothstep(1.20, 0.10, abs(p.x)) * (uKickFlare * 0.30 + uLowBass * 0.14 + uBass * 0.08) * (0.75 + 0.35 * uRolloff)
         : 0.0;
       float horizon = exp(-abs(p.y - baseY) * 115.0) * smoothstep(1.18, 0.12, abs(p.x)) * (0.10 + uBass * 0.10 + uKickFlare * 0.52 + drumSpot * 0.30) * (1.0 - uVacuumFreeze * 0.72)
         + subFloorGlow * (1.0 - uVacuumFreeze * 0.65);
