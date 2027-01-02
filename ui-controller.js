@@ -1057,7 +1057,7 @@
       if (prefs) {
         if (typeof prefs.preset === 'number') state.preset = prefs.preset % PRESET_NAMES.length;
         if (typeof prefs.genreMode === 'number') state.genreMode = Math.max(0, Math.min(4, prefs.genreMode | 0));
-        if (typeof prefs.cosmosMode === 'number') { state.cosmosMode = Math.max(0, Math.min(5, prefs.cosmosMode | 0)); state.cosmosFrom = state.cosmosMode; state.cosmosMix = 1.0; }
+        if (typeof prefs.cosmosMode === 'number') { state.cosmosMode = Math.max(0, Math.min(7, prefs.cosmosMode | 0)); state.cosmosFrom = state.cosmosMode; state.cosmosMix = 1.0; }
         if (typeof prefs.motionMode === 'number') {
           state.motionMode = prefs.motionMode % MOTION_MODES.length;
           state.modeWeights = [state.motionMode === 0 ? 1 : 0, state.motionMode === 1 ? 1 : 0, state.motionMode === 2 ? 1 : 0];

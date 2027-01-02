@@ -144,7 +144,7 @@
   const genreBtns = Array.from(document.querySelectorAll('[data-genre-btn]'));
   const GENRE_NAMES = ['AUTO', 'CLASSIC', 'BAND', 'VOCAL', 'ELECTRO'];
   const cosmosBtns = Array.from(document.querySelectorAll('[data-cosmos-btn]'));
-  const COSMOS_NAMES = ['SPIRAL GALAXY', 'BARRED SPIRAL', 'RING GALAXY', 'PULSAR JETS', 'EVENT HORIZON', 'NEBULA SHELL'];
+  const COSMOS_NAMES = ['SPIRAL GALAXY', 'BARRED SPIRAL', 'RING GALAXY', 'PULSAR JETS', 'EVENT HORIZON', 'NEBULA SHELL', 'CHLADNI NODES', 'SOLAR ECLIPSE'];
   const dialRing = document.getElementById('prism-dial');
   const dialKnob = document.getElementById('dial-knob');
   const dialArcVal = document.getElementById('dial-arc-val');

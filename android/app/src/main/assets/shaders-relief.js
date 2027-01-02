@@ -339,14 +339,22 @@ const RELIEF_FRAG = `
       return vec4(graded * alpha, alpha);
     }
 
-    // Ultra-lightweight single-tap mirror reflection pass (cuts fragment texture fetches in half)
-    vec4 evalReflection(vec2 p, vec2 tiltShift) {
+    // Phase 3.48: Distance-dependent roughness blur (razor-sharp at base, softly diffused into polished obsidian depth)
+    vec4 evalReflection(vec2 p, vec2 tiltShift, float blurAmt) {
       float spanX = uTexAspect >= 1.0 ? 0.82 : 0.82 * uTexAspect;
       float spanY = uTexAspect >= 1.0 ? 0.82 / uTexAspect : 0.82;
       vec2 uv = vec2(p.x / (2.0 * spanX) + 0.5, 0.5 - p.y / (2.0 * spanY)) + tiltShift * 0.22;
       if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
 
       vec4 texC = texture2D(uTex, uv);
+      if (blurAmt > 0.04) {
+        vec2 bOff = vec2(blurAmt * 0.015, blurAmt * 0.020);
+        texC = texC * 0.36
+          + texture2D(uTex, clamp(uv + vec2(bOff.x, 0.0), 0.0, 1.0)) * 0.16
+          + texture2D(uTex, clamp(uv - vec2(bOff.x, 0.0), 0.0, 1.0)) * 0.16
+          + texture2D(uTex, clamp(uv + vec2(0.0, bOff.y), 0.0, 1.0)) * 0.16
+          + texture2D(uTex, clamp(uv - vec2(0.0, bOff.y), 0.0, 1.0)) * 0.16;
+      }
       float reflTrueBypass = clamp(uTrueColor, 0.0, 1.0);
       float reflPrismAllow = clamp(uGenreW.y * 1.0 + uGenreW.w * 1.15, 0.0, 1.15) * (1.0 - reflTrueBypass);
       float reflPhaseMag = (0.0005 + (uBass * 0.38 + uDrumHit * 0.55 + uKick * 0.42 + uClimax * 0.30) * 0.0075) * (1.0 - uModeW.z * 0.85) * reflPrismAllow;
@@ -445,7 +453,7 @@ const RELIEF_FRAG = `
         float depthFrac = clamp(dist / 0.86, 0.0, 1.0);
         float reflFadeV = exp(-dist * mix(4.2, 3.0, uAfterglow)) * pow(1.0 - smoothstep(0.0, 0.86, dist), 2.0);
         float reflEdgeFade = 1.0 - smoothstep(spanX * mix(1.06, 0.72, depthFrac), spanX * mix(1.16, 1.02, depthFrac), abs(p.x + floorParallaxX));
-        reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0)) * (reflFadeV * reflEdgeFade);
+        reflCol = evalReflection(rp, vec2(tiltShift.x * 0.35, 0.0), depthFrac) * (reflFadeV * reflEdgeFade);
       }
 
       // Obsidian horizon sheen + Restored Live Sub-Bass Mirror Floor Pulse (active in both Styled & TRUE modes)
@@ -468,6 +476,11 @@ const RELIEF_FRAG = `
       float eyeCare = uPreset >= 4.5 ? 0.58 : (uPreset >= 3.5 ? 0.82 : 1.0);
       float stageGain = mix(mix(0.86, 0.86 + 0.22 * eyeCare, uStageLight) + (uKickFlare * 0.08 + (uTonality - 0.5) * 0.05) * eyeCare, 1.0, uTrueColor);
       mainCol.rgb *= stageGain;
+      // Phase 3.48: Optical glass diagonal specular sheen on tilt / chord bloom (Styled mode only; TRUE 100% bypassed)
+      float glassPos = (sp.x * 0.72 + sp.y * 0.69) + uRot.y * 0.65 - uRot.x * 0.42 - sin(uUndulPhase * 0.25) * 0.18;
+      float glassBand = exp(-pow(glassPos * 4.8, 2.0)) * smoothstep(0.95, 0.35, spRad);
+      float glassEnergy = (0.024 + abs(uRot.x) * 0.14 + abs(uRot.y) * 0.14 + uChromaFlux * 0.065 + uKickFlare * 0.042) * (1.0 - uTrueColor) * eyeCare;
+      mainCol.rgb += vec3(0.96, 0.98, 1.0) * glassBand * min(0.105, glassEnergy) * mainCol.a;
       vec3 softMain = mainCol.rgb / (1.0 + max(vec3(0.0), mainCol.rgb - 0.70) * 0.68);
       mainCol.rgb = mix(softMain, min(mainCol.rgb, vec3(0.96)), uTrueColor);
       reflCol.rgb *= mix(mix(0.76, 0.76 + 0.32 * eyeCare, uStageLight) + uKickFlare * 0.18, 0.78, uTrueColor);

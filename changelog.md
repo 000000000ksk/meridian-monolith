@@ -1,5 +1,16 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.48 (`v3.48.0` / Android `versionCode = 52`)
+- **対象ファイル**: `index.html`, `styles.css`, `state-and-storage.js`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **光学・物理リアリティ強化**:
+  - **黒曜石ミラー距離依存ラフネスボケ**: `evalReflection` に接地面からの距離に応じた5タップ柔らかなブラーを追加し、足元は鮮明・奥ほどピンボケして溶ける磨き黒曜石の実在感を実装。
+  - **光学ガラス斜め光沢（スペキュラ）**: 傾き・コード遷移・キックに連動した極薄の斜めガラス反射帯をジャケットへ追加（`TRUE` モード時は完全バイパス）。
+  - **天体物理ディテール**: `HORIZON` のドップラー非対称ビーミング強調および全モチーフ共通の奥行き被写界深度（DOF）コントラストを強化。
+- **新モチーフ2種追加（6天体 → 8天体独立コンパイル構成・4×2グリッド）**:
+  - **`6: CHLADNI`（クラドニ音響定在波）**: コード遷移（`chromaFlux`）やサビ解放をトリガーに6種の固有振動モード `(m, n)` 間を1.4秒かけて自動モーフィング。遷移中は粒子が3D空間へ舞い上がり、次の節線幾何学模様へ滑らかに再形成。
+  - **`7: ECLIPSE`（皆既日食・ダイヤモンドリング＆コロナ）**: ジャケット背後を縁取る極細コロナ光環＋ダイヤモンドリング閃光＋和声解放連動の放射ストリーマーを実装。
+- **検証結果**: JS結合構文検査・強化版シェーダー監査（全8モチーフ `COSMOS_0..7` + `RELIEF` + `SAFE`、二重宣言ゼロ・未使用ゼロ）・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.47 (`v3.47.0` / Android `versionCode = 51`)
 - **対象ファイル**: `android/app/src/main/java/com/meridian/monolith/AudioVisualizerBridge.kt`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `ui-controller.js`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **12半音クロマ解析・音階＆和声エンジン（19-float ネイティブブリッジ＋Web Audio共通）**:

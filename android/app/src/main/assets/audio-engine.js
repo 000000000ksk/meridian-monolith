@@ -61,7 +61,10 @@
     wavePhasePos: 0.0, waveSparseEnv: 0.0, waveEventCd: 0.0, waveEnergyAvg: 0.14,
     // Phase 3.47: 12-Semitone Pitch & Harmony Engine (chord transition, harmonic tension, pitch contour)
     chromaFlux: 0.0, harmonicTension: 0.0, pitchContour: 0.0, pitchBaseline: 0.50,
-    chromaAvg: new Float32Array(12), chromaInit: false
+    chromaAvg: new Float32Array(12), chromaInit: false,
+    // Phase 3.48: Chladni acoustic nodal pattern morphing state
+    chladniIdxA: 0, chladniIdxB: 0, chladniMorph: 1.0, chladniCd: 2.0,
+    chladniM: 2.0, chladniN: 3.0, chladniLift: 0.0
   };
 
   const SONG_PEAK_STORAGE_KEY = 'meridian_song_peaks';
@@ -1012,6 +1015,28 @@
     } else {
       audioMetrics.pitchContour *= Math.exp(-dt * 2.2);
     }
+
+    // Phase 3.48: Chladni standing-wave eigenmode transitions triggered by chord changes & chorus accents
+    const CHLADNI_MODES = [[2.0, 3.0], [3.0, 5.0], [2.0, 5.0], [4.0, 7.0], [3.0, 4.0], [1.0, 5.0]];
+    audioMetrics.chladniCd = Math.max(0.0, audioMetrics.chladniCd - dt);
+    if (hasSignal && audioMetrics.chladniCd <= 0.0 && audioMetrics.chladniMorph >= 0.99) {
+      const trigChladni = (audioMetrics.chromaFlux > 0.36) || (audioMetrics.releaseBurst > 0.48) || (audioMetrics.barAccent > 0.65 && audioMetrics.songRange > 0.62);
+      if (trigChladni) {
+        audioMetrics.chladniIdxA = audioMetrics.chladniIdxB;
+        audioMetrics.chladniIdxB = (audioMetrics.chladniIdxB + 1 + (audioMetrics.chromaFlux > 0.58 ? 1 : 0)) % CHLADNI_MODES.length;
+        audioMetrics.chladniMorph = 0.0;
+        audioMetrics.chladniCd = 4.4;
+      }
+    }
+    if (audioMetrics.chladniMorph < 1.0) {
+      audioMetrics.chladniMorph = Math.min(1.0, audioMetrics.chladniMorph + dt * 0.72);
+    }
+    const cmT = audioMetrics.chladniMorph * audioMetrics.chladniMorph * (3.0 - 2.0 * audioMetrics.chladniMorph);
+    const pairA = CHLADNI_MODES[audioMetrics.chladniIdxA];
+    const pairB = CHLADNI_MODES[audioMetrics.chladniIdxB];
+    audioMetrics.chladniM = pairA[0] + (pairB[0] - pairA[0]) * cmT;
+    audioMetrics.chladniN = pairA[1] + (pairB[1] - pairA[1]) * cmT;
+    audioMetrics.chladniLift = Math.sin(audioMetrics.chladniMorph * Math.PI) * (mode === 2 ? 0.0 : 1.0);
 
     const vacTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.breakFreeze * 1.05 + Math.max(0.0, 0.24 - energy) * 3.2))

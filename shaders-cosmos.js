@@ -76,6 +76,7 @@ const POINT_VERT_HEADER = `
     uniform float uChromaFlux;
     uniform float uHarmonicTension;
     uniform float uPitchContour;
+    uniform vec4 uChladniParams;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -386,7 +387,9 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         pos.x += uWindX * (0.042 + abs(pos.z) * 0.032) * activeLive;
         pos.y += (sin(uTime * 1.4 + pos.x * 2.2) * uLowBass * 0.022 + (wTravel * 0.036 + wStand * 0.024) * wAmp + uPitchContour * 0.055) * activeLive;
         pos.z += (uKickFlare * (0.085 + 0.065 * uBarAccent) * uModeW.x - uInhale * 0.065 + (wTravel * 0.072 + wStand * 0.042) * wAmp) * activeLive;
-        vBokeh *= (1.0 - uCrest * 0.28) * mix(1.16, 0.86, uTonality);
+        // Phase 3.48: Telephoto depth-of-field contrast between foreground/deep-space dust
+        float dofBoost = mix(1.0, 1.24, smoothstep(0.18, 0.75, abs(pos.z)));
+        vBokeh *= (1.0 - uCrest * 0.28) * mix(1.16, 0.86, uTonality) * dofBoost;
       }
       // Sculptural 3D depth expands dramatically during turbulent climaxes
       pos.z *= (1.36 + uTurbulence * 0.42 + uClimax * 0.28);
@@ -714,7 +717,7 @@ const COSMOS_MOTIF_GLSL = [
           float cxM = cos(tX), sxM = sin(tX), czM = cos(tZ), szM = sin(tZ);
           vec3 rx = vec3(dLoc.x, dLoc.y * cxM - dLoc.z * sxM, dLoc.y * sxM + dLoc.z * cxM);
           pulsePos = vec3(rx.x * czM - rx.y * szM, rx.x * szM + rx.y * czM + 0.08, rx.z);
-          float doppler = 0.82 + 0.34 * clamp(-pulsePos.x, -1.0, 1.0);
+          float doppler = 0.74 + 0.46 * clamp(-pulsePos.x, -1.0, 1.0);
           float innerHeat = exp(-rNorm * 3.2) * (0.65 + uClimax * 0.45 + uOstinato * 0.35);
           cosmosMotifGlow = (0.44 + innerHeat + uKickFlare * 0.32) * doppler;
         } else {
@@ -776,6 +779,78 @@ const COSMOS_MOTIF_GLSL = [
         vec3 orbitPos = vec3(onLoc.x * conZ - onLoc.y * sonZ, onLoc.x * sonZ + onLoc.y * conZ + 0.08, onLoc.z);
         if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.15;
         float orbitMotifGlow = 0.46 + (0.5 + 0.5 * sin(oPhi * 5.0 + oTheta * 3.0)) * (0.46 + uVocal * 0.34 + uReverbTail * 0.28);`,
+  `        // MOTIF 6: CHLADNI — Acoustic Standing-Wave Sand Nodes Morphing Between Eigenmodes (m, n)
+        float isCoreBulge = 0.0;
+        float isClusterKnot = step(0.88, h5);
+        float rNorm = pow(h3, 0.78);
+        float gArm = (h2 + h3 - 1.0);
+        float pulseWaveEnv = (uWavePhase >= 0.0) ? exp(-pow((0.28 + rNorm * 0.88 - (0.30 + uWavePhase * 0.92)) / 0.18, 2.0)) * uWaveAmp : 0.0;
+        float cmM = max(1.0, uChladniParams.x);
+        float cmN = max(2.0, uChladniParams.y);
+        float cmLift = uChladniParams.z;
+        vec2 cp = vec2((h1 - 0.5) * 2.15, (h2 - 0.5) * 2.15);
+        // 2-step gradient descent onto Chladni nodal curves F(x,y) = cos(m*pi*x)*cos(n*pi*y) - cos(n*pi*x)*cos(m*pi*y) = 0
+        float piS = 3.14159265 * 0.48;
+        float f0 = cos(cmM * piS * cp.x) * cos(cmN * piS * cp.y) - cos(cmN * piS * cp.x) * cos(cmM * piS * cp.y);
+        vec2 g0 = vec2(
+          -cmM * piS * sin(cmM * piS * cp.x) * cos(cmN * piS * cp.y) + cmN * piS * sin(cmN * piS * cp.x) * cos(cmM * piS * cp.y),
+          -cmN * piS * cos(cmM * piS * cp.x) * sin(cmN * piS * cp.y) + cmM * piS * cos(cmN * piS * cp.x) * sin(cmM * piS * cp.y)
+        );
+        cp -= g0 * (f0 / (dot(g0, g0) + 1.8)) * 0.72;
+        float f1 = cos(cmM * piS * cp.x) * cos(cmN * piS * cp.y) - cos(cmN * piS * cp.x) * cos(cmM * piS * cp.y);
+        vec2 g1 = vec2(
+          -cmM * piS * sin(cmM * piS * cp.x) * cos(cmN * piS * cp.y) + cmN * piS * sin(cmN * piS * cp.x) * cos(cmM * piS * cp.y),
+          -cmN * piS * cos(cmM * piS * cp.x) * sin(cmN * piS * cp.y) + cmM * piS * cos(cmN * piS * cp.x) * sin(cmM * piS * cp.y)
+        );
+        cp -= g1 * (f1 / (dot(g1, g1) + 1.8)) * 0.62;
+        float nodeLine = exp(-abs(f1) * 4.5);
+        float rotC = uOrbitPhase * 0.14 + slowT * 0.06;
+        float cRc = cos(rotC), sRc = sin(rotC);
+        vec2 cpR = vec2(cp.x * cRc - cp.y * sRc, cp.x * sRc + cp.y * cRc) * (0.92 + macroOpen * 0.14);
+        float zBounce = (h6 - 0.5) * 0.14 + (1.0 - nodeLine) * 0.18 * (0.35 + cmLift * 0.95) + cmLift * (h3 - 0.5) * 0.28;
+        vec3 pulsePos = vec3(cpR.x, cpR.y + 0.08, zBounce - 0.06);
+        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;
+        float cosmosMotifGlow = 0.36 + nodeLine * (0.68 + uChromaFlux * 0.42 + uKickFlare * 0.28 + cmLift * 0.25);
+
+        // ORBIT 6: Gently Tilted 3D Chladni Resonance Plate
+        float coX = 0.42 + (uPitch - 0.48) * 0.12;
+        float ccoX = cos(coX), scoX = sin(coX);
+        vec3 orbitPos = vec3(cpR.x, cpR.y * ccoX - zBounce * scoX + 0.08, cpR.y * scoX + zBounce * ccoX);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.15;
+        float orbitMotifGlow = 0.40 + nodeLine * (0.62 + uChromaFlux * 0.35);`,
+  `        // MOTIF 7: ECLIPSE — Total Solar Eclipse Corona + Diamond-Ring Flash & Radial Streamers
+        float isCoreBulge = 0.0;
+        float isClusterKnot = step(0.86, h5);
+        float isCoronaRing = 1.0 - step(0.56, h5);
+        float rNorm = pow(h2, 0.80);
+        float gArm = (h2 + h3 - 1.0);
+        float pulseWaveEnv = (uWavePhase >= 0.0) ? exp(-pow((0.28 + rNorm * 0.88 - (0.30 + uWavePhase * 0.92)) / 0.18, 2.0)) * uWaveAmp : 0.0;
+        float ecAng = h1 * 6.2831853 + uOrbitPhase * 0.18 + slowT * 0.07;
+        float diamAng = 0.72 + sin(slowT * 0.24) * 0.35;
+        float diamProximity = exp(-pow(sin((ecAng - diamAng) * 0.5) * 3.6, 2.0));
+        float streamerLobe = 0.5 + 0.5 * cos(ecAng * 4.0 - slowT * 0.32) * cos(ecAng * 2.0 + 0.4);
+        float ecR;
+        float cosmosMotifGlow;
+        if (isCoronaRing > 0.5) {
+          ecR = 0.62 + pow(h2, 2.2) * (0.14 + macroOpen * 0.06) + diamProximity * 0.045 * (0.4 + uSongRange * 0.6);
+          cosmosMotifGlow = 0.48 + exp(-h2 * 3.8) * (0.55 + uClimax * 0.30) + diamProximity * (0.55 + uKickFlare * 0.48 + uChromaFlux * 0.32);
+        } else {
+          float releaseReach = (1.0 - uHarmonicTension * 0.38) * (0.65 + uSongRange * 0.55);
+          ecR = 0.66 + pow(h2, 0.72) * (0.52 + streamerLobe * 0.36 * releaseReach + macroOpen * 0.12);
+          cosmosMotifGlow = 0.34 + (1.0 - h2) * (0.52 + streamerLobe * 0.42 + uAfterglow * 0.25);
+        }
+        vec3 pulsePos = vec3(cos(ecAng) * ecR, sin(ecAng) * ecR + 0.08, (h6 - 0.5) * (0.10 + (1.0 - isCoronaRing) * 0.22) - 0.06);
+        if (isFore > 0.5) pulsePos.z = abs(pulsePos.z) + 0.15;
+
+        // ORBIT 7: Slowly Precessing Solar Corona Halo
+        float eoAng = h1 * 6.2831853 + uOrbitPhase * 0.24 + slowT * 0.09;
+        float eoR = mix(0.64, 0.96, 1.0 - isCoronaRing) + gArm * 0.12 + macroOpen * 0.10;
+        vec3 eoLoc = vec3(cos(eoAng) * eoR, sin(eoAng) * eoR, (h6 - 0.5) * 0.14);
+        float eoY = 0.28 + sin(slowT * 0.35) * 0.14;
+        float ceoY = cos(eoY), seoY = sin(eoY);
+        vec3 orbitPos = vec3(eoLoc.x * ceoY + eoLoc.z * seoY, eoLoc.y + 0.08, -eoLoc.x * seoY + eoLoc.z * ceoY);
+        if (isFore > 0.5) orbitPos.z = abs(orbitPos.z) + 0.15;
+        float orbitMotifGlow = 0.46 + diamProximity * 0.42 + exp(-pow(gArm * 1.8, 2.0)) * 0.40;`,
 ];
 
 function buildCosmosVert(motifId) {

@@ -12,9 +12,9 @@ let quadVbo = null;
 let reliefTex = null;
 let vbos = { posFrom: null, posTo: null, colFrom: null, colTo: null, meta: null, normal: null };
 
-const cosmosProgs = new Array(6).fill(null);
-const cosmosLocs = new Array(6).fill(null);
-const cosmosFailed = new Array(6).fill(false);
+const cosmosProgs = new Array(8).fill(null);
+const cosmosLocs = new Array(8).fill(null);
+const cosmosFailed = new Array(8).fill(false);
 let lastGlError = '';
 let glErrorToasted = false;
 
@@ -137,12 +137,13 @@ function extractPointLocs(prog) {
     uWindX: gl.getUniformLocation(prog, 'uWindX'),
     uChromaFlux: gl.getUniformLocation(prog, 'uChromaFlux'),
     uHarmonicTension: gl.getUniformLocation(prog, 'uHarmonicTension'),
-    uPitchContour: gl.getUniformLocation(prog, 'uPitchContour')
+    uPitchContour: gl.getUniformLocation(prog, 'uPitchContour'),
+    uChladniParams: gl.getUniformLocation(prog, 'uChladniParams')
   };
 }
 
 function getCosmosProgram(motifId) {
-  const id = Math.max(0, Math.min(5, (motifId | 0)));
+  const id = Math.max(0, Math.min(7, (motifId | 0)));
   if (cosmosProgs[id]) return { prog: cosmosProgs[id], locs: cosmosLocs[id] };
   if (!cosmosFailed[id]) {
     const p = linkProgram(buildCosmosVert(id), POINT_FRAG);
@@ -515,6 +516,7 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uChromaFlux, audioMetrics.chromaFlux);
     gl.uniform1f(activeLocs.uHarmonicTension, audioMetrics.harmonicTension);
     gl.uniform1f(activeLocs.uPitchContour, audioMetrics.pitchContour);
+    if (activeLocs.uChladniParams) gl.uniform4f(activeLocs.uChladniParams, audioMetrics.chladniM, audioMetrics.chladniN, audioMetrics.chladniLift, audioMetrics.chladniMorph);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
