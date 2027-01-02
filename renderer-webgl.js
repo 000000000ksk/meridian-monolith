@@ -131,7 +131,7 @@ function extractPointLocs(prog) {
     uSongRange: gl.getUniformLocation(prog, 'uSongRange'),
     uWaveUndulate: gl.getUniformLocation(prog, 'uWaveUndulate'),
     uWaveFreq: gl.getUniformLocation(prog, 'uWaveFreq'),
-    uWavePhase: gl.getUniformLocation(prog, 'uWavePhase')
+    uUndulPhase: gl.getUniformLocation(prog, 'uUndulPhase')
   };
 }
 
@@ -250,7 +250,7 @@ function initWebGL() {
       uSongRange: gl.getUniformLocation(reliefProg, 'uSongRange'),
       uWaveUndulate: gl.getUniformLocation(reliefProg, 'uWaveUndulate'),
       uWaveFreq: gl.getUniformLocation(reliefProg, 'uWaveFreq'),
-      uWavePhase: gl.getUniformLocation(reliefProg, 'uWavePhase'),
+      uUndulPhase: gl.getUniformLocation(reliefProg, 'uUndulPhase'),
       uJktWaveMode: gl.getUniformLocation(reliefProg, 'uJktWaveMode')
     };
   } else {
@@ -496,7 +496,7 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uSongRange, audioMetrics.songRange);
     gl.uniform1f(activeLocs.uWaveUndulate, audioMetrics.waveUndulate);
     gl.uniform1f(activeLocs.uWaveFreq, audioMetrics.waveFreq);
-    gl.uniform1f(activeLocs.uWavePhase, audioMetrics.wavePhasePos);
+    gl.uniform1f(activeLocs.uUndulPhase, audioMetrics.wavePhasePos);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
@@ -571,7 +571,7 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uSongRange, audioMetrics.songRange);
     gl.uniform1f(rLocs.uWaveUndulate, audioMetrics.waveUndulate);
     gl.uniform1f(rLocs.uWaveFreq, audioMetrics.waveFreq);
-    gl.uniform1f(rLocs.uWavePhase, audioMetrics.wavePhasePos);
+    gl.uniform1f(rLocs.uUndulPhase, audioMetrics.wavePhasePos);
     gl.uniform1f(rLocs.uJktWaveMode, state.jktWaveMode | 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

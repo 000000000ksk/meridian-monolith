@@ -70,7 +70,7 @@ const RELIEF_FRAG = `
     uniform float uSongRange;
     uniform float uWaveUndulate;
     uniform float uWaveFreq;
-    uniform float uWavePhase;
+    uniform float uUndulPhase;
     uniform float uJktWaveMode;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -412,12 +412,12 @@ const RELIEF_FRAG = `
       float rimWaveMask = smoothstep(0.48, 0.94, spRad) * uWaveUndulate * styledOpen;
       float rimK = mix(5.5, 9.5, uWaveFreq);
       vec2 smoothWaveDisp = vec2(
-        sin(spRad * rimK - uWavePhase + sp.y * 2.2),
-        cos(spRad * rimK - uWavePhase * 0.92 - sp.x * 2.2)
+        sin(spRad * rimK - uUndulPhase + sp.y * 2.2),
+        cos(spRad * rimK - uUndulPhase * 0.92 - sp.x * 2.2)
       ) * 0.0018 * rimWaveMask * isJktWave;
       vec2 liveTremorDisp = vec2(
-        sin(spRad * 16.0 - uWavePhase * 2.2 + sp.y * 5.0),
-        cos(spRad * 15.0 - uWavePhase * 2.0 - sp.x * 5.0)
+        sin(spRad * 16.0 - uUndulPhase * 2.2 + sp.y * 5.0),
+        cos(spRad * 15.0 - uUndulPhase * 2.0 - sp.x * 5.0)
       ) * 0.0038 * rimWaveMask * isJktLive;
       vec4 mainCol = evalSpecimen(sp + hazeDisp + smoothWaveDisp + liveTremorDisp, tiltShift, 0.0);
 
@@ -430,7 +430,7 @@ const RELIEF_FRAG = `
         float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
         float lowSwell = sin(dist * 28.0 - uTime * 2.2) * uLowBass * 0.0038;
         float zcrShimmer = sin(dist * 145.0 + p.x * 24.0 - uTime * 11.0) * uZcr * 0.0012 * exp(-dist * 3.5);
-        float mirrorWave = sin(dist * mix(26.0, 48.0, uWaveFreq) + p.x * 3.8 - uWavePhase * 1.15) * uWaveUndulate * 0.0048 * smoothstep(0.0, 0.14, dist);
+        float mirrorWave = sin(dist * mix(26.0, 48.0, uWaveFreq) + p.x * 3.8 - uUndulPhase * 1.15) * uWaveUndulate * 0.0048 * smoothstep(0.0, 0.14, dist);
         float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple + lowSwell + zcrShimmer + mirrorWave;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;

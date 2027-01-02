@@ -1,5 +1,12 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.45.1 (`v3.45.1` / Android `versionCode = 48`)
+- **対象ファイル**: `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **天体シェーダー二重Uniform宣言バグの修正**:
+  - Phase 3.45 で追加した連続波動位相のUniform名 `uWavePhase` が既存の `uWavePhase`（アーム発光波）と衝突し6天体シェーダーがフォールバックへ落ちていた不具合を修正。新設位相を **`uUndulPhase`** へ完全分離し、既存 `uWavePhase` とのバインド衝突も解消。
+  - 自動監査スクリプトに GLSL内の同一 `uniform` / `varying` 二重宣言を即エラーとする検査を追加。
+- **検証結果**: JS結合構文検査・強化版シェーダー監査（二重宣言ゼロ含む）・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.45 (`v3.45.0` / Android `versionCode = 47`)
 - **対象ファイル**: `index.html`, `state-and-storage.js`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **`WAV` ダイヤル追加＆ `JKT` 3段モード切り替え（`LOCK / WAVE / LIVE`）**:
