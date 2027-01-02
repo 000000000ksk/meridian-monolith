@@ -53,8 +53,81 @@
     evCd: [0, 0, 0, 0, 0],
     evPrevBass: 0, evPrevMid: 0, evPrevTreble: 0, evPrevVocal: 0,
     evAvgBass: 0.08, evAvgMid: 0.08, evAvgTreble: 0.06, evSideFlip: 1.0,
-    visStrength: 0.70
+    visStrength: 0.70,
+    // Phase 3.44: Song-wide Peak Dynamic Range & 3D Acoustic Wave Undulation
+    trackMaxEnergy: 0.56, trackPeakKey: '', trackPeakSaved: 0.56,
+    songRange: 0.35, waveUndulate: 0.0, waveFreq: 0.45
   };
+
+  const SONG_PEAK_STORAGE_KEY = 'meridian_song_peaks';
+  function normalizePeakKey(rawKey) {
+    return String(rawKey || '').trim().toLowerCase().slice(0, 120);
+  }
+  function loadSongPeakCache() {
+    try {
+      const raw = localStorage.getItem(SONG_PEAK_STORAGE_KEY);
+      const obj = raw ? JSON.parse(raw) : null;
+      return (obj && typeof obj === 'object') ? obj : {};
+    } catch (_) { return {}; }
+  }
+  function saveSongPeakCache(normKey, peakVal) {
+    if (!normKey || !(peakVal > 0.42)) return;
+    try {
+      const cache = loadSongPeakCache();
+      const rounded = Math.round(Math.max(0.56, Math.min(1.25, peakVal)) * 1000) / 1000;
+      if (cache[normKey] && cache[normKey] >= rounded) return;
+      cache[normKey] = rounded;
+      const keys = Object.keys(cache);
+      if (keys.length > 120) {
+        for (let i = 0; i < keys.length - 120; i++) delete cache[keys[i]];
+      }
+      localStorage.setItem(SONG_PEAK_STORAGE_KEY, JSON.stringify(cache));
+    } catch (_) {}
+  }
+  function resetSongDynamicRange(rawKey) {
+    const normKey = normalizePeakKey(rawKey);
+    const cache = loadSongPeakCache();
+    const cached = normKey && typeof cache[normKey] === 'number' ? cache[normKey] : 0;
+    const initPeak = (cached >= 0.42 && cached <= 1.25) ? Math.max(0.56, cached) : 0.56;
+    audioMetrics.trackPeakKey = normKey;
+    audioMetrics.trackMaxEnergy = initPeak;
+    audioMetrics.trackPeakSaved = initPeak;
+    audioMetrics.songRange = Math.min(audioMetrics.songRange, 0.35);
+  }
+  function prescanAudioFilePeak(file, rawKey) {
+    if (!file || file.size > 48 * 1024 * 1024) return;
+    const normKey = normalizePeakKey(rawKey);
+    if (!normKey) return;
+    const ctx = ensureAudioContext();
+    if (!ctx || typeof ctx.decodeAudioData !== 'function') return;
+    file.arrayBuffer().then((ab) => ctx.decodeAudioData(ab.slice(0))).then((audioBuf) => {
+      if (!audioBuf || audioMetrics.trackPeakKey !== normKey) return;
+      const sr = audioBuf.sampleRate || 44100;
+      const ch0 = audioBuf.getChannelData(0);
+      const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : null;
+      const winLen = Math.max(256, Math.floor(sr * 0.05));
+      const stride = 4;
+      const rmsList = [];
+      for (let off = 0; off + winLen <= ch0.length; off += winLen) {
+        let sum = 0.0, cnt = 0;
+        for (let i = off; i < off + winLen; i += stride) {
+          const s = ch1 ? 0.5 * (ch0[i] + ch1[i]) : ch0[i];
+          sum += s * s;
+          cnt++;
+        }
+        if (cnt > 0) rmsList.push(Math.sqrt(sum / cnt));
+      }
+      if (rmsList.length < 4) return;
+      rmsList.sort((a, b) => a - b);
+      const p98 = rmsList[Math.min(rmsList.length - 1, Math.floor(rmsList.length * 0.98))];
+      const scannedPeak = Math.max(0.56, Math.min(1.15, p98 * 2.25));
+      if (audioMetrics.trackPeakKey === normKey) {
+        audioMetrics.trackMaxEnergy = Math.max(audioMetrics.trackMaxEnergy, scannedPeak);
+        audioMetrics.trackPeakSaved = audioMetrics.trackMaxEnergy;
+        saveSongPeakCache(normKey, audioMetrics.trackPeakSaved);
+      }
+    }).catch(() => {});
+  }
 
   function spawnPhotonicCluster(typeId, strength, x, y, z, rad, dur, hue) {
     const idx = audioMetrics.evCursor;
@@ -166,6 +239,8 @@
     audioEl.src = currentAudioUrl;
     state.hasAudioFile = true;
     state.audioTitle = file.name.replace(/\.[^.]+$/, '');
+    resetSongDynamicRange(state.audioTitle);
+    prescanAudioFilePeak(file, state.audioTitle);
     syncUIState();
     audioEl.play().then(() => { state.isPlaying = true; syncPlayUI(); })
       .catch(() => { state.isPlaying = false; syncPlayUI(); });
@@ -579,11 +654,34 @@
     }
     audioMetrics.releaseBurst *= Math.exp(-dt * 1.25);
 
-    // Phase 3.21: Restored Original Modes — PULSE (visceral Phase 3.17 kick/drop spring punch) | ORBIT (calm grounded) | STILL (serene)
+    // Phase 3.44: Song-wide Peak Memory + Hybrid Gradient Dynamic Range (72% song-wide + 28% local 1s accent)
+    if (hasSignal) {
+      const refPeak = Math.max(energy, audioMetrics.shortEnergy * 1.08);
+      if (refPeak > audioMetrics.trackMaxEnergy) {
+        audioMetrics.trackMaxEnergy += (refPeak - audioMetrics.trackMaxEnergy) * Math.min(1.0, dt * 6.0);
+      } else {
+        audioMetrics.trackMaxEnergy = Math.max(0.56, audioMetrics.trackMaxEnergy * Math.exp(-dt / 125.0));
+      }
+      if (audioMetrics.trackPeakKey && audioMetrics.trackMaxEnergy > audioMetrics.trackPeakSaved + 0.035) {
+        audioMetrics.trackPeakSaved = audioMetrics.trackMaxEnergy;
+        saveSongPeakCache(audioMetrics.trackPeakKey, audioMetrics.trackPeakSaved);
+      }
+      const songNorm = Math.max(0.0, Math.min(1.0, energy / Math.max(0.56, audioMetrics.trackMaxEnergy)));
+      const localAccent = Math.max(0.0, Math.min(1.0,
+        (audioMetrics.shortEnergy - audioMetrics.longEnergy * 0.72) / Math.max(0.18, audioMetrics.longEnergy * 0.85)
+      ));
+      const targetSongRange = Math.max(0.0, Math.min(1.0, songNorm * 0.72 + localAccent * 0.28));
+      const rangeRate = targetSongRange > audioMetrics.songRange ? 3.4 : 1.15;
+      audioMetrics.songRange += (targetSongRange - audioMetrics.songRange) * Math.min(1.0, dt * rangeRate);
+    } else {
+      audioMetrics.songRange += (0.18 - audioMetrics.songRange) * Math.min(1.0, dt * 1.2);
+    }
+
+    // Phase 3.21 + 3.44: PULSE (song-range graduated kick/drop spring punch) | ORBIT (calm grounded) | STILL (serene)
     if (mode === 0) {
-      // PULSE: True visceral spring punch on kicks, drops & bass swells
+      const rangeGain = 0.78 + audioMetrics.songRange * 0.44;
       const zoomRest = hasSignal
-        ? (audioMetrics.climax * 0.095 + audioMetrics.releaseBurst * 0.095 + audioMetrics.kickPulse * 0.090 + pBass * 0.042)
+        ? (audioMetrics.climax * 0.095 + audioMetrics.releaseBurst * 0.095 + audioMetrics.kickPulse * 0.090 + pBass * 0.042) * rangeGain
         : 0.0;
       audioMetrics.zoomVel += (zoomRest - audioMetrics.zoomSpring) * 42.0 * dt;
       audioMetrics.zoomVel *= Math.exp(-dt * 8.2);
@@ -716,7 +814,7 @@
 
     // Critically-damped macro radius & quiet glide (completely eliminates nervous contraction twitch on piano/drops!)
     const targetGeoExpand = hasSignal
-      ? Math.max(0.0, Math.min(1.0, audioMetrics.stageLight * 0.48 + audioMetrics.climax * 0.52 + audioMetrics.expand * 0.26 + audioMetrics.reverbTail * 0.16))
+      ? Math.max(0.0, Math.min(1.0, audioMetrics.stageLight * 0.36 + audioMetrics.climax * 0.42 + audioMetrics.expand * 0.20 + audioMetrics.reverbTail * 0.12 + audioMetrics.songRange * 0.34))
       : 0.08;
     const geoRate = targetGeoExpand > audioMetrics.geoExpand ? 2.2 : 0.38;
     audioMetrics.geoExpand += (targetGeoExpand - audioMetrics.geoExpand) * Math.min(1.0, dt * geoRate);
@@ -823,6 +921,16 @@
     audioMetrics.zcr += (zcrTarget - audioMetrics.zcr) * Math.min(1.0, dt * 7.5);
     const roTarget = hasSignal ? (rawRolloff >= 0 ? rawRolloff : Math.max(0.15, Math.min(1.0, 0.28 + nMid * 0.36 + nTreble * 0.42))) : 0.42;
     audioMetrics.rolloff += (roTarget - audioMetrics.rolloff) * Math.min(1.0, dt * 2.8);
+
+    // Phase 3.44: Acoustic Wave Undulation amplitude & spatial frequency
+    const waveTarget = hasSignal
+      ? Math.max(0.0, Math.min(1.0, audioMetrics.lowBass * 0.52 + audioMetrics.kickFlare * 0.34 + audioMetrics.songRange * 0.28)) * (mode === 2 ? 0.0 : (mode === 1 ? 0.58 : 1.0))
+      : 0.0;
+    audioMetrics.waveUndulate += (waveTarget - audioMetrics.waveUndulate) * Math.min(1.0, dt * (waveTarget > audioMetrics.waveUndulate ? 6.5 : 2.6));
+    const freqTarget = hasSignal
+      ? Math.max(0.15, Math.min(1.0, audioMetrics.instPitch * 0.55 + audioMetrics.rolloff * 0.45))
+      : 0.45;
+    audioMetrics.waveFreq += (freqTarget - audioMetrics.waveFreq) * Math.min(1.0, dt * 2.4);
 
     const vacTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.breakFreeze * 1.05 + Math.max(0.0, 0.24 - energy) * 3.2))

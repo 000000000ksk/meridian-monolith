@@ -67,6 +67,9 @@ const RELIEF_FRAG = `
     uniform float uLowBass;
     uniform float uZcr;
     uniform float uRolloff;
+    uniform float uSongRange;
+    uniform float uWaveUndulate;
+    uniform float uWaveFreq;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
@@ -378,7 +381,8 @@ const RELIEF_FRAG = `
       // Phase 3.40: Landscape tablet framing boost (fills tall vertical viewport gracefully at 1.00x zoom)
       float landScaleBoost = (uAspect > 1.15) ? mix(1.0, 1.24, smoothstep(1.15, 1.50, uAspect)) : 1.0;
       float inhaleBreath = -uInhale * 0.030 * (1.0 - uModeW.z);
-      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * landScaleBoost * (1.0 + scaleBreath + inhaleBreath);
+      float songScaleBreath = (uSongRange - 0.45) * 0.075 * (1.0 - uModeW.z);
+      float scale = (1.65 / (2.35 / max(0.45, uZoom))) * landScaleBoost * (1.0 + scaleBreath + inhaleBreath + songScaleBreath);
       vec2 p = world / scale;
       // Phase 3.14: Multi-layer parallax shift (main specimen glides softly; mirror floor stays strictly horizontal)
       vec2 tiltShift = vec2(-uRot.y, uRot.x) * (0.072 + uBass * (uMotion > 1.5 ? 0.006 : 0.018) + uClimax * 0.014);
@@ -400,7 +404,14 @@ const RELIEF_FRAG = `
         cos(sp.x * 15.0 + uTime * 6.4 - uOrbitPhase * 1.7)
       ) * 0.0036 * hazeMask;
 
-      vec4 mainCol = evalSpecimen(sp + hazeDisp, tiltShift, 0.0);
+      // Phase 3.44: Outer-rim traveling acoustic wave refraction (keeps center <0.46 100% crisp; Styled mode only)
+      float rimWaveMask = smoothstep(0.46, 0.92, spRad) * uWaveUndulate * (1.0 - uTrueColor);
+      float rimK = mix(10.0, 20.0, uWaveFreq);
+      vec2 rimWaveDisp = vec2(
+        sin(spRad * rimK - uTime * (4.2 + uWaveFreq * 2.2) + sp.y * 4.0),
+        cos(spRad * rimK - uTime * (3.8 + uWaveFreq * 2.0) - sp.x * 4.0)
+      ) * 0.0044 * rimWaveMask;
+      vec4 mainCol = evalSpecimen(sp + hazeDisp + rimWaveDisp, tiltShift, 0.0);
 
       vec4 reflCol = vec4(0.0);
       if (p.y < baseY && p.y > baseY - 0.62) {
@@ -411,7 +422,8 @@ const RELIEF_FRAG = `
         float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
         float lowSwell = sin(dist * 28.0 - uTime * 2.2) * uLowBass * 0.0038;
         float zcrShimmer = sin(dist * 145.0 + p.x * 24.0 - uTime * 11.0) * uZcr * 0.0012 * exp(-dist * 3.5);
-        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple + lowSwell + zcrShimmer;
+        float mirrorWave = sin(dist * mix(34.0, 62.0, uWaveFreq) + p.x * 4.5 - uTime * (3.4 + uWaveFreq * 2.0)) * uWaveUndulate * 0.0046 * smoothstep(0.0, 0.14, dist);
+        float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple + lowSwell + zcrShimmer + mirrorWave;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
         vec2 rp = vec2(p.x + floorParallaxX + ripple, baseY + dist * 1.12 - 0.08);

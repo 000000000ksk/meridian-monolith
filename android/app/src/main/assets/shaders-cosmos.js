@@ -66,6 +66,9 @@ const POINT_VERT_HEADER = `
     uniform float uLowBass;
     uniform float uCrest;
     uniform float uRolloff;
+    uniform float uSongRange;
+    uniform float uWaveUndulate;
+    uniform float uWaveFreq;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -359,15 +362,21 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
 
       float pShock = uTurbulence * uDrumHit * 0.35;
 
-      // Phase 3.42: Live Inhale (pre-drop pull-in) + Rolloff Spatial Openness + Low-Bass Groove + Kick Z-Depth Breath
+      // Phase 3.42 + 3.44: Live Inhale + Rolloff + Song-Range Expanse + 3D Acoustic Wave Undulation
       if (isSpatial > 0.5) {
         float activeLive = 1.0 - uModeW.z;
         float rollOpen = mix(1.0, 0.90 + uRolloff * 0.22, activeLive);
         float inhalePull = 1.0 - uInhale * 0.085 * activeLive;
         float kickRelease = 1.0 + uKickFlare * (0.048 + 0.042 * uBarAccent) * uModeW.x;
-        pos.xy *= rollOpen * inhalePull * kickRelease;
-        pos.y += sin(uTime * 1.4 + pos.x * 2.2) * uLowBass * 0.022 * activeLive;
-        pos.z += (uKickFlare * (0.085 + 0.065 * uBarAccent) * uModeW.x - uInhale * 0.065) * activeLive;
+        float songScale = mix(1.0, 0.84 + uSongRange * 0.32, activeLive);
+        pos.xy *= rollOpen * inhalePull * kickRelease * songScale;
+        float rWave = length(pos.xy);
+        float wK = mix(2.6, 5.8, uWaveFreq);
+        float wTravel = sin(rWave * wK - uTime * (3.2 + uWaveFreq * 2.6)) * uModeW.x;
+        float wStand  = sin(pos.x * (wK * 0.65) + uTime * 1.15) * cos(pos.y * (wK * 0.55) - uTime * 0.85) * uModeW.y;
+        float wAmp = uWaveUndulate * activeLive * smoothstep(0.08, 0.55, rWave);
+        pos.y += (sin(uTime * 1.4 + pos.x * 2.2) * uLowBass * 0.022 + (wTravel * 0.036 + wStand * 0.024) * wAmp) * activeLive;
+        pos.z += (uKickFlare * (0.085 + 0.065 * uBarAccent) * uModeW.x - uInhale * 0.065 + (wTravel * 0.072 + wStand * 0.042) * wAmp) * activeLive;
         vBokeh *= (1.0 - uCrest * 0.28);
       }
       // Sculptural 3D depth expands dramatically during turbulent climaxes

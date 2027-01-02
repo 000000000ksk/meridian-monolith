@@ -535,6 +535,7 @@
         audioMetrics.bpmConf *= 0.20;
         audioMetrics.climaxActive = false;
         audioMetrics.climax *= 0.25;
+        if (typeof resetSongDynamicRange === 'function') resetSongDynamicRange(nextTitle + '|' + (artist || ''));
       }
       state.audioTitle = nextTitle;
       if (artist && !state.pinCustomSpecimen) state.specimenName = formatSpecimenName(artist);

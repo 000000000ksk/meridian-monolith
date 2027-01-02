@@ -1,5 +1,18 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.44 (`v3.44.0` / Android `versionCode = 46`)
+- **対象ファイル**: `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **曲全体最大音量ベースの「グラデーション拡大レンジ」（1秒前＋曲全体ハイブリッド）**:
+  - 曲全体の最大エネルギー `trackMaxEnergy`（基準下限 `0.56`、大音量で即時追従、静寂ドロップでもサビの頂点を記憶する約125秒の超緩慢減衰）を導入し、曲送り時（`setTrackMeta` / `handleAudioFile`）にリセット。
+  - 曲ごとの学習済みピークを `localStorage` (`meridian_song_peaks`, 最大120曲) に永続化し、2回目以降の再生は0秒目から正確な最大音量レンジで開始。
+  - ローカル音声ファイル読込時は `AudioBuffer` の非同期プリスキャン（50ms窓RMSの98パーセンタイル）で曲全体の真の最大音量を即座に確定。
+  - 曲全体正規化（72%）＋直近1秒アクセント（28%）を合成した連続値 `songRange` (`uSongRange`) を新設し、`impactZoom`・`geoExpand`・星屑の空間スケール（`0.84〜1.16x`）・ジャケット基準スケール（`STILL` 静止厳守）を滑らかにグラデーション拡大。
+- **音響パラメータ連動の 3D 波動（波打ち）エフェクト**:
+  - `lowBass`・`kickFlare`・`songRange` から波動振幅 `waveUndulate` (`uWaveUndulate`)、`instPitch`・`rolloff` から空間周波数 `waveFreq` (`uWaveFreq`) を算出。
+  - `shaders-cosmos.js`: `PULSE` では中心から外周へ伝播する進行波、`ORBIT` では緩やかな定在波、`STILL` では完全停止となる3D Y/Z波動変位を星屑空間に追加。
+  - `shaders-relief.js`: ジャケット中央（`spRad < 0.46`）は100%無歪みで鮮明さを維持しつつ、Styledモード時は外周縁に進行波屈折を適用。黒曜石ミラー反射床には Styled / `TRUE` 両モードで滑らかな波動うねり（`mirrorWave`）を追加。
+- **検証結果**: JS結合構文検査・全シェーダー（`RELIEF` + `SAFE` + 6天体モチーフ）Uniform/Varying/精度/括弧監査・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.43 (`v3.43.0` / Android `versionCode = 45`) — 2027-01-02
 - **対象ファイル**: `ui-controller.js`, `state-and-storage.js`, `shaders-relief.js`, `shaders-cosmos.js`, `renderer-webgl.js`, `android/app/src/main/java/com/meridian/monolith/MainActivity.kt`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **総点検バグ修正＆クリーンアップ**:

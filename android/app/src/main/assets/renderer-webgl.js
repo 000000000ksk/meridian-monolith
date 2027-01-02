@@ -127,7 +127,10 @@ function extractPointLocs(prog) {
     uVisStrength: gl.getUniformLocation(prog, 'uVisStrength'),
     uLowBass: gl.getUniformLocation(prog, 'uLowBass'),
     uCrest: gl.getUniformLocation(prog, 'uCrest'),
-    uRolloff: gl.getUniformLocation(prog, 'uRolloff')
+    uRolloff: gl.getUniformLocation(prog, 'uRolloff'),
+    uSongRange: gl.getUniformLocation(prog, 'uSongRange'),
+    uWaveUndulate: gl.getUniformLocation(prog, 'uWaveUndulate'),
+    uWaveFreq: gl.getUniformLocation(prog, 'uWaveFreq')
   };
 }
 
@@ -242,7 +245,10 @@ function initWebGL() {
       uTexSize: gl.getUniformLocation(reliefProg, 'uTexSize'),
       uLowBass: gl.getUniformLocation(reliefProg, 'uLowBass'),
       uZcr: gl.getUniformLocation(reliefProg, 'uZcr'),
-      uRolloff: gl.getUniformLocation(reliefProg, 'uRolloff')
+      uRolloff: gl.getUniformLocation(reliefProg, 'uRolloff'),
+      uSongRange: gl.getUniformLocation(reliefProg, 'uSongRange'),
+      uWaveUndulate: gl.getUniformLocation(reliefProg, 'uWaveUndulate'),
+      uWaveFreq: gl.getUniformLocation(reliefProg, 'uWaveFreq')
     };
   } else {
     reportGlErrorOnce();
@@ -484,6 +490,9 @@ function renderFrame(now) {
     gl.uniform1f(activeLocs.uLowBass, audioMetrics.lowBass);
     gl.uniform1f(activeLocs.uCrest, audioMetrics.crest);
     gl.uniform1f(activeLocs.uRolloff, audioMetrics.rolloff);
+    gl.uniform1f(activeLocs.uSongRange, audioMetrics.songRange);
+    gl.uniform1f(activeLocs.uWaveUndulate, audioMetrics.waveUndulate);
+    gl.uniform1f(activeLocs.uWaveFreq, audioMetrics.waveFreq);
   };
 
   // Pass 1: Back-layer 82% Galactic/Orbital Stardust (genuinely BEHIND the album cover)
@@ -555,6 +564,9 @@ function renderFrame(now) {
     gl.uniform1f(rLocs.uLowBass, audioMetrics.lowBass);
     gl.uniform1f(rLocs.uZcr, audioMetrics.zcr);
     gl.uniform1f(rLocs.uRolloff, audioMetrics.rolloff);
+    gl.uniform1f(rLocs.uSongRange, audioMetrics.songRange);
+    gl.uniform1f(rLocs.uWaveUndulate, audioMetrics.waveUndulate);
+    gl.uniform1f(rLocs.uWaveFreq, audioMetrics.waveFreq);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
