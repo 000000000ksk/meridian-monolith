@@ -1,5 +1,15 @@
 # MERIDIAN MONOLITH Changelog
 
+## Phase 3.45 (`v3.45.0` / Android `versionCode = 47`)
+- **対象ファイル**: `index.html`, `state-and-storage.js`, `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
+- **`WAV` ダイヤル追加＆ `JKT` 3段モード切り替え（`LOCK / WAVE / LIVE`）**:
+  - `SYN` の横に **`WAV`** ピルを追加し、ジョグダイヤルで波打ち全体の強度を `0%〜150%`（デフォルト `50%`、タップでリセット、0%で完全OFF）調整・永続保存できるように実装。
+  - コントロールシートに **`JKT`** モード切り替えボタンを追加し、ジャケット本体の揺れ方を `JKT LOCK`（完全静止・星屑とミラー床のみ波打ち）／`JKT WAVE`（連続位相の優雅な外周うねり・デフォルト）／`JKT LIVE`（ライブ会場の重低音震動＋熱気リプル）の3段階で切り替え可能に（`TRUE` モード時は原画保護を優先）。
+- **小刻み震えの解消（連続位相CPU積分＋対数スケール＋スパース特徴抽出）**:
+  - シェーダー内の `uTime * uWaveFreq` による位相ジャンプ（Phase Jitter）を廃止し、`audio-engine.js` 側で毎フレーム時間積分した連続位相 `uWavePhase` を渡すことで、音程変化時の小刻みな震えを根絶。
+  - `songRange` と波動入力に対数圧縮（dB相当）を導入し、さらに直近平均から突出した特徴イベント（強いキック、小節頭 `barAccent`、ブレイク解放、サビ突入）だけをクールダウン `0.26s` 付きで拾い、長い余韻で滑らかに減衰させるスパース波動エンジンへ刷新。
+- **検証結果**: JS結合構文検査・全シェーダー（`RELIEF` + `SAFE` + 6天体モチーフ）Uniform/Varying/精度/括弧監査・恒久禁止トークン検査・Kotlin括弧検査・`assets/` バイト完全一致検査すべて通過。
+
 ## Phase 3.44 (`v3.44.0` / Android `versionCode = 46`)
 - **対象ファイル**: `audio-engine.js`, `shaders-cosmos.js`, `shaders-relief.js`, `renderer-webgl.js`, `ui-controller.js`, `android/app/build.gradle.kts`, `android/app/src/main/assets/*`
 - **曲全体最大音量ベースの「グラデーション拡大レンジ」（1秒前＋曲全体ハイブリッド）**:

@@ -66,6 +66,8 @@
     if (orientText) orientText.textContent = ORIENT_LABELS[state.orientMode] || '回転AUTO';
     if (btnOrient) btnOrient.classList.toggle('is-active', state.orientMode > 0);
     if (btnAdapt) btnAdapt.classList.toggle('is-active', !!state.adaptiveDpr);
+    if (jktWaveText) jktWaveText.textContent = JKT_WAVE_LABELS[state.jktWaveMode] || 'JKT WAVE';
+    if (btnJktWave) btnJktWave.classList.toggle('is-active', state.jktWaveMode > 0);
 
     trackTitle.textContent = state.audioTitle || state.specimenName;
     const subPrefix = (state.pinCustomSpecimen && state.nativeConnected ? 'PIN · ' : '') + (state.trueColor ? 'TRUE · ' : '');
@@ -86,11 +88,13 @@
     modeVals.sen.textContent = state.sen.toFixed(2);
     modeVals.zom.textContent = state.targetZoom.toFixed(2) + 'x';
     modeVals.syn.textContent = (state.isBluetoothAudio ? 'BT ' : '') + state.syncMs + 'ms';
-    ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => modeBtns[m].classList.toggle('is-active', state.activeMode === m));
+    if (modeVals.wav) modeVals.wav.textContent = Math.round((state.wav || 0) * 100) + '%';
+    ['lum', 'den', 'sen', 'zom', 'syn', 'wav'].forEach((m) => { if (modeBtns[m]) modeBtns[m].classList.toggle('is-active', state.activeMode === m); });
 
     const v = state.activeMode === 'zom'
       ? Math.max(0.0, Math.min(1.0, (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45))))
-      : (state.activeMode === 'syn' ? Math.max(0.0, Math.min(1.0, state.syncMs / 360.0)) : state[state.activeMode]);
+      : (state.activeMode === 'syn' ? Math.max(0.0, Math.min(1.0, state.syncMs / 360.0))
+      : (state.activeMode === 'wav' ? Math.max(0.0, Math.min(1.0, (state.wav || 0) / 1.5)) : state[state.activeMode]));
     dialKnob.style.transform = 'rotate(' + (-135 + v * 270).toFixed(1) + 'deg)';
     dialArcVal.setAttribute('stroke-dashoffset', (ARC_LEN * (1.0 - v)).toFixed(2));
     dialRing.setAttribute('aria-valuenow', v.toFixed(2));
@@ -119,7 +123,8 @@
     state.isDraggingDial = true;
     const initNorm = state.activeMode === 'zom'
       ? (Math.log(state.targetZoom) - Math.log(0.45)) / (Math.log(3.20) - Math.log(0.45))
-      : (state.activeMode === 'syn' ? state.syncMs / 360.0 : state[state.activeMode]);
+      : (state.activeMode === 'syn' ? state.syncMs / 360.0
+      : (state.activeMode === 'wav' ? (state.wav || 0) / 1.5 : state[state.activeMode]));
     lastDetent = Math.round(initNorm * 25);
     dialRing.setPointerCapture(e.pointerId);
   });
@@ -148,6 +153,12 @@
       if (state.isBluetoothAudio) state.btSyncMs = state.syncMs;
       else state.wiredSyncMs = state.syncMs;
       const detent = Math.round(state.syncMs / 10);
+      if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
+    } else if (state.activeMode === 'wav') {
+      const curNorm = (state.wav || 0) / 1.5;
+      const nextNorm = Math.max(0.0, Math.min(1.0, curNorm + delta / (Math.PI * 1.5)));
+      state.wav = Math.round(nextNorm * 30) * 0.05;
+      const detent = Math.round(state.wav * 20);
       if (detent !== lastDetent) { lastDetent = detent; haptic(5); }
     } else {
       const nextVal = Math.max(0.05, Math.min(1.0, state[state.activeMode] + delta / (Math.PI * 1.5)));
@@ -900,6 +911,16 @@
     });
   }
 
+  if (btnJktWave) {
+    btnJktWave.addEventListener('click', () => {
+      haptic(6);
+      state.jktWaveMode = ((state.jktWaveMode | 0) + 1) % JKT_WAVE_LABELS.length;
+      syncUIState();
+      savePrefsToIDB();
+      showToast('Jacket · ' + JKT_WAVE_LABELS[state.jktWaveMode]);
+    });
+  }
+
   btnMotion.addEventListener('click', () => {
     haptic(6);
     state.motionMode = (state.motionMode + 1) % MOTION_MODES.length;
@@ -954,7 +975,8 @@
     });
   });
 
-  ['lum', 'den', 'sen', 'zom', 'syn'].forEach((m) => {
+  ['lum', 'den', 'sen', 'zom', 'syn', 'wav'].forEach((m) => {
+    if (!modeBtns[m]) return;
     modeBtns[m].addEventListener('click', () => {
       haptic(6);
       if (m === 'zom' && state.activeMode === 'zom') {
@@ -968,6 +990,10 @@
         else state.wiredSyncMs = defMs;
         savePrefsToIDB();
         showToast((state.isBluetoothAudio ? 'BT Sync · ' : 'Sync · ') + defMs + 'ms');
+      } else if (m === 'wav' && state.activeMode === 'wav') {
+        state.wav = 0.50;
+        savePrefsToIDB();
+        showToast('Wave · 50%');
       }
       state.activeMode = m;
       syncUIState();
@@ -1064,6 +1090,12 @@
         }
         if (typeof prefs.syncMs === 'number' && prefs.syncMs >= 0 && prefs.syncMs <= 360) {
           state.syncMs = state.isBluetoothAudio ? state.btSyncMs : Math.round(prefs.syncMs);
+        }
+        if (typeof prefs.wav === 'number' && prefs.wav >= 0 && prefs.wav <= 1.5) {
+          state.wav = Math.round(prefs.wav * 20) / 20;
+        }
+        if (typeof prefs.jktWaveMode === 'number' && prefs.jktWaveMode >= 0 && prefs.jktWaveMode < JKT_WAVE_LABELS.length) {
+          state.jktWaveMode = prefs.jktWaveMode | 0;
         }
         syncUIState();
         if (!state.hasUserImage && TIERS[state.tierIdx] !== state.buildTargetCount) {

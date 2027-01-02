@@ -17,6 +17,7 @@
   const FPS_LABELS = ['FPS AUTO', '60FPS', '30FPS'];
   const ORIENT_MODES = ['auto', 'portrait', 'landscape'];
   const ORIENT_LABELS = ['回転AUTO', '縦固定', '横固定'];
+  const JKT_WAVE_LABELS = ['JKT LOCK', 'JKT WAVE', 'JKT LIVE'];
   const IS_TABLET_DEFAULT = (Math.min(window.screen ? window.screen.width : 0, window.screen ? window.screen.height : 0) >= 600) ||
     (Math.max(window.innerWidth || 0, window.innerHeight || 0) >= 960);
   const ARC_LEN = 174.36;
@@ -89,7 +90,9 @@
     orientMode: 0,
     adaptiveDpr: false,
     adaptiveDprScale: 1.0,
-    dockPos: null
+    dockPos: null,
+    wav: 0.50,
+    jktWaveMode: 1
   };
 
   function getActiveQualityProfile() {
@@ -125,6 +128,8 @@
   const btnOrient = document.getElementById('btn-orient');
   const orientText = document.getElementById('orient-text');
   const btnAdapt = document.getElementById('btn-adapt');
+  const btnJktWave = document.getElementById('btn-jkt-wave');
+  const jktWaveText = document.getElementById('jkt-wave-text');
   const btnMotion = document.getElementById('btn-motion');
   const motionText = document.getElementById('motion-text');
   const btnTier = document.getElementById('btn-tier');
@@ -148,14 +153,16 @@
     den: document.getElementById('mode-den'),
     sen: document.getElementById('mode-sen'),
     zom: document.getElementById('mode-zom'),
-    syn: document.getElementById('mode-syn')
+    syn: document.getElementById('mode-syn'),
+    wav: document.getElementById('mode-wav')
   };
   const modeVals = {
     lum: document.getElementById('val-lum'),
     den: document.getElementById('val-den'),
     sen: document.getElementById('val-sen'),
     zom: document.getElementById('val-zom'),
-    syn: document.getElementById('val-syn')
+    syn: document.getElementById('val-syn'),
+    wav: document.getElementById('val-wav')
   };
   const vaultStrip = document.getElementById('vault-strip');
   const vaultLabel = document.getElementById('vault-label');
@@ -435,7 +442,8 @@
       id: 'prefs', preset: state.preset, motionMode: state.motionMode, genreMode: state.genreMode, cosmosMode: state.cosmosMode, tierIdx: state.tierIdx, bgCut: state.bgCut, compMode: state.compMode, trueColor: state.trueColor,
       lum: state.lum, den: state.den, sen: state.sen,
       pinCustomSpecimen: state.pinCustomSpecimen, activeVaultId: state.activeVaultId, zoom: state.targetZoom, syncMs: state.syncMs, btSyncMs: state.btSyncMs, wiredSyncMs: state.wiredSyncMs,
-      qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr, dockPos: state.dockPos
+      qualityMode: state.qualityMode, fpsCapIdx: state.fpsCapIdx, orientMode: state.orientMode, adaptiveDpr: state.adaptiveDpr, dockPos: state.dockPos,
+      wav: state.wav, jktWaveMode: state.jktWaveMode
     };
     try {
       const json = JSON.stringify(payload);

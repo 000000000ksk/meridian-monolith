@@ -69,6 +69,7 @@ const POINT_VERT_HEADER = `
     uniform float uSongRange;
     uniform float uWaveUndulate;
     uniform float uWaveFreq;
+    uniform float uWavePhase;
 
     varying vec3 vColor;
     varying float vAlpha;
@@ -372,8 +373,8 @@ const POINT_VERT_POST_FORM0 = `        // --------------------------------------
         pos.xy *= rollOpen * inhalePull * kickRelease * songScale;
         float rWave = length(pos.xy);
         float wK = mix(2.6, 5.8, uWaveFreq);
-        float wTravel = sin(rWave * wK - uTime * (3.2 + uWaveFreq * 2.6)) * uModeW.x;
-        float wStand  = sin(pos.x * (wK * 0.65) + uTime * 1.15) * cos(pos.y * (wK * 0.55) - uTime * 0.85) * uModeW.y;
+        float wTravel = sin(rWave * wK - uWavePhase) * uModeW.x;
+        float wStand  = sin(pos.x * (wK * 0.62) + uWavePhase * 0.42) * cos(pos.y * (wK * 0.52) - uWavePhase * 0.34) * uModeW.y;
         float wAmp = uWaveUndulate * activeLive * smoothstep(0.08, 0.55, rWave);
         pos.y += (sin(uTime * 1.4 + pos.x * 2.2) * uLowBass * 0.022 + (wTravel * 0.036 + wStand * 0.024) * wAmp) * activeLive;
         pos.z += (uKickFlare * (0.085 + 0.065 * uBarAccent) * uModeW.x - uInhale * 0.065 + (wTravel * 0.072 + wStand * 0.042) * wAmp) * activeLive;

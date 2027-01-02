@@ -56,7 +56,9 @@
     visStrength: 0.70,
     // Phase 3.44: Song-wide Peak Dynamic Range & 3D Acoustic Wave Undulation
     trackMaxEnergy: 0.56, trackPeakKey: '', trackPeakSaved: 0.56,
-    songRange: 0.35, waveUndulate: 0.0, waveFreq: 0.45
+    songRange: 0.35, waveUndulate: 0.0, waveFreq: 0.45,
+    // Phase 3.45: Continuous CPU-integrated wave phase + log-compressed sparse event envelope
+    wavePhasePos: 0.0, waveSparseEnv: 0.0, waveEventCd: 0.0, waveEnergyAvg: 0.14
   };
 
   const SONG_PEAK_STORAGE_KEY = 'meridian_song_peaks';
@@ -666,11 +668,12 @@
         audioMetrics.trackPeakSaved = audioMetrics.trackMaxEnergy;
         saveSongPeakCache(audioMetrics.trackPeakKey, audioMetrics.trackPeakSaved);
       }
-      const songNorm = Math.max(0.0, Math.min(1.0, energy / Math.max(0.56, audioMetrics.trackMaxEnergy)));
-      const localAccent = Math.max(0.0, Math.min(1.0,
-        (audioMetrics.shortEnergy - audioMetrics.longEnergy * 0.72) / Math.max(0.18, audioMetrics.longEnergy * 0.85)
-      ));
-      const targetSongRange = Math.max(0.0, Math.min(1.0, songNorm * 0.72 + localAccent * 0.28));
+      const logComp = (x, k) => Math.log(1.0 + Math.max(0.0, x) * k) / Math.log(1.0 + k);
+      const songNorm = logComp(Math.max(0.0, Math.min(1.0, energy / Math.max(0.56, audioMetrics.trackMaxEnergy))), 5.5);
+      const localAccent = logComp(Math.max(0.0, Math.min(1.0,
+        (audioMetrics.shortEnergy - audioMetrics.longEnergy * 0.76) / Math.max(0.18, audioMetrics.longEnergy * 0.85)
+      )), 4.0);
+      const targetSongRange = Math.max(0.0, Math.min(1.0, songNorm * 0.74 + localAccent * 0.26));
       const rangeRate = targetSongRange > audioMetrics.songRange ? 3.4 : 1.15;
       audioMetrics.songRange += (targetSongRange - audioMetrics.songRange) * Math.min(1.0, dt * rangeRate);
     } else {
@@ -922,15 +925,37 @@
     const roTarget = hasSignal ? (rawRolloff >= 0 ? rawRolloff : Math.max(0.15, Math.min(1.0, 0.28 + nMid * 0.36 + nTreble * 0.42))) : 0.42;
     audioMetrics.rolloff += (roTarget - audioMetrics.rolloff) * Math.min(1.0, dt * 2.8);
 
-    // Phase 3.44: Acoustic Wave Undulation amplitude & spatial frequency
+    // Phase 3.45: Log-compressed Sparse Feature Wave + Continuous CPU-Integrated Phase (zero jitter)
+    const logWave = (x, k) => Math.log(1.0 + Math.max(0.0, x) * k) / Math.log(1.0 + k);
+    audioMetrics.waveEventCd = Math.max(0.0, audioMetrics.waveEventCd - dt);
+    if (hasSignal) {
+      audioMetrics.waveEnergyAvg += (energy - audioMetrics.waveEnergyAvg) * Math.min(1.0, dt * 1.1);
+      const prom = Math.max(0.0, energy - audioMetrics.waveEnergyAvg * 1.14);
+      const featureHit = Math.max(
+        rawKickHit * 1.15,
+        audioMetrics.barAccent * 0.92,
+        audioMetrics.releaseBurst * 1.10,
+        logWave(prom * 2.8, 6.0)
+      );
+      if (featureHit > 0.28 && audioMetrics.waveEventCd <= 0.0) {
+        const impulse = Math.min(1.0, logWave((featureHit - 0.18) * 1.55, 4.5));
+        audioMetrics.waveSparseEnv = Math.max(audioMetrics.waveSparseEnv, impulse);
+        audioMetrics.waveEventCd = 0.26;
+      }
+    }
+    audioMetrics.waveSparseEnv *= Math.exp(-dt * (mode === 1 ? 0.95 : 1.25));
+    const waveMaster = Math.max(0.0, Math.min(1.5, typeof state.wav === 'number' ? state.wav : 0.50));
+    const subSwell = hasSignal ? logWave(Math.max(0.0, audioMetrics.lowBass - 0.26) * 1.4, 4.0) * 0.32 : 0.0;
     const waveTarget = hasSignal
-      ? Math.max(0.0, Math.min(1.0, audioMetrics.lowBass * 0.52 + audioMetrics.kickFlare * 0.34 + audioMetrics.songRange * 0.28)) * (mode === 2 ? 0.0 : (mode === 1 ? 0.58 : 1.0))
+      ? Math.min(1.5, (audioMetrics.waveSparseEnv * 0.88 + subSwell) * waveMaster) * (mode === 2 ? 0.0 : (mode === 1 ? 0.62 : 1.0))
       : 0.0;
-    audioMetrics.waveUndulate += (waveTarget - audioMetrics.waveUndulate) * Math.min(1.0, dt * (waveTarget > audioMetrics.waveUndulate ? 6.5 : 2.6));
+    audioMetrics.waveUndulate += (waveTarget - audioMetrics.waveUndulate) * Math.min(1.0, dt * (waveTarget > audioMetrics.waveUndulate ? 5.2 : 1.9));
     const freqTarget = hasSignal
-      ? Math.max(0.15, Math.min(1.0, audioMetrics.instPitch * 0.55 + audioMetrics.rolloff * 0.45))
+      ? Math.max(0.15, Math.min(1.0, audioMetrics.instPitch * 0.52 + audioMetrics.rolloff * 0.48))
       : 0.45;
-    audioMetrics.waveFreq += (freqTarget - audioMetrics.waveFreq) * Math.min(1.0, dt * 2.4);
+    audioMetrics.waveFreq += (freqTarget - audioMetrics.waveFreq) * Math.min(1.0, dt * 0.85);
+    const waveSpeed = 1.65 + audioMetrics.waveFreq * 1.55 + audioMetrics.waveSparseEnv * 0.75;
+    audioMetrics.wavePhasePos = (audioMetrics.wavePhasePos + dt * waveSpeed) % 628.3185;
 
     const vacTarget = hasSignal
       ? Math.max(0.0, Math.min(1.0, audioMetrics.breakFreeze * 1.05 + Math.max(0.0, 0.24 - energy) * 3.2))

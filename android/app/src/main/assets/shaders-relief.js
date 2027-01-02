@@ -70,6 +70,8 @@ const RELIEF_FRAG = `
     uniform float uSongRange;
     uniform float uWaveUndulate;
     uniform float uWaveFreq;
+    uniform float uWavePhase;
+    uniform float uJktWaveMode;
 
     float getLuma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
@@ -398,20 +400,26 @@ const RELIEF_FRAG = `
       // Phase 3.19: Low-frequency acoustic heat-haze refraction around specimen perimeter (keeps core crisp)
       vec2 sp = p - vec2(0.0, 0.08) + specimenPan;
       float spRad = length(sp);
-      float hazeMask = smoothstep(0.32, 0.82, spRad) * uHeatHaze * (1.0 - uTrueColor);
+      // Phase 3.45: Toggleable Jacket Physics — 0: LOCK (100% crisp) | 1: WAVE (smooth phase swell) | 2: LIVE (concert tremor)
+      float isJktLive = step(1.5, uJktWaveMode);
+      float isJktWave = step(0.5, uJktWaveMode) * (1.0 - isJktLive);
+      float styledOpen = 1.0 - uTrueColor;
+      float hazeMask = smoothstep(0.42, 0.88, spRad) * uHeatHaze * styledOpen * isJktLive;
       vec2 hazeDisp = vec2(
         sin(sp.y * 16.0 - uTime * 7.2 + uOrbitPhase * 2.0),
         cos(sp.x * 15.0 + uTime * 6.4 - uOrbitPhase * 1.7)
-      ) * 0.0036 * hazeMask;
-
-      // Phase 3.44: Outer-rim traveling acoustic wave refraction (keeps center <0.46 100% crisp; Styled mode only)
-      float rimWaveMask = smoothstep(0.46, 0.92, spRad) * uWaveUndulate * (1.0 - uTrueColor);
-      float rimK = mix(10.0, 20.0, uWaveFreq);
-      vec2 rimWaveDisp = vec2(
-        sin(spRad * rimK - uTime * (4.2 + uWaveFreq * 2.2) + sp.y * 4.0),
-        cos(spRad * rimK - uTime * (3.8 + uWaveFreq * 2.0) - sp.x * 4.0)
-      ) * 0.0044 * rimWaveMask;
-      vec4 mainCol = evalSpecimen(sp + hazeDisp + rimWaveDisp, tiltShift, 0.0);
+      ) * 0.0034 * hazeMask;
+      float rimWaveMask = smoothstep(0.48, 0.94, spRad) * uWaveUndulate * styledOpen;
+      float rimK = mix(5.5, 9.5, uWaveFreq);
+      vec2 smoothWaveDisp = vec2(
+        sin(spRad * rimK - uWavePhase + sp.y * 2.2),
+        cos(spRad * rimK - uWavePhase * 0.92 - sp.x * 2.2)
+      ) * 0.0018 * rimWaveMask * isJktWave;
+      vec2 liveTremorDisp = vec2(
+        sin(spRad * 16.0 - uWavePhase * 2.2 + sp.y * 5.0),
+        cos(spRad * 15.0 - uWavePhase * 2.0 - sp.x * 5.0)
+      ) * 0.0038 * rimWaveMask * isJktLive;
+      vec4 mainCol = evalSpecimen(sp + hazeDisp + smoothWaveDisp + liveTremorDisp, tiltShift, 0.0);
 
       vec4 reflCol = vec4(0.0);
       if (p.y < baseY && p.y > baseY - 0.62) {
@@ -422,7 +430,7 @@ const RELIEF_FRAG = `
         float hazeRipple = sin(dist * 92.0 - uTime * 8.5) * uHeatHaze * 0.0024;
         float lowSwell = sin(dist * 28.0 - uTime * 2.2) * uLowBass * 0.0038;
         float zcrShimmer = sin(dist * 145.0 + p.x * 24.0 - uTime * 11.0) * uZcr * 0.0012 * exp(-dist * 3.5);
-        float mirrorWave = sin(dist * mix(34.0, 62.0, uWaveFreq) + p.x * 4.5 - uTime * (3.4 + uWaveFreq * 2.0)) * uWaveUndulate * 0.0046 * smoothstep(0.0, 0.14, dist);
+        float mirrorWave = sin(dist * mix(26.0, 48.0, uWaveFreq) + p.x * 3.8 - uWavePhase * 1.15) * uWaveUndulate * 0.0048 * smoothstep(0.0, 0.14, dist);
         float ripple = sin(dist * 78.0 + uTime * 1.2) * 0.0014 * (1.0 + uBass * 0.8) + drumRipple + silkRipple + hazeRipple + lowSwell + zcrShimmer + mirrorWave;
         // Floor stays horizontal; reflected image shifts naturally with camera parallax along floor depth
         float floorParallaxX = specimenPan.x - uRot.y * dist * 0.28;
